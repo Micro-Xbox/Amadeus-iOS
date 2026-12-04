@@ -248,12 +248,14 @@ extension ToolFoldPlanner {
             // Stops at the first visible character: this runs for every text
             // block on every snapshot, so it must not copy or scan the reply.
             return .text(isEmpty: !block.content.contains(where: { !$0.isWhitespace }))
+        case .amadeusPerformTool:
+            return .text(isEmpty: true)
         case .thinking:
             return .thinking
         case .info, .delegateTool, .userAskTool:  // [T-user-ask] never folded
             return .barrier
         case .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool,
-             .browserTool, .readImageTool, .memoryTool:
+             .browserTool, .readImageTool, .memoryTool, .ragTool:
             switch block.toolStatus {
             case .success: return .tool(.succeeded)
             case .failed: return .tool(.failed)

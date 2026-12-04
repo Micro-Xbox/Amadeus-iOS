@@ -285,6 +285,8 @@ extension AIChatViewModel {
         case .fileEditTool: "file_edit"
         case .browserTool: "browser_use"
         case .readImageTool: "read_image"
+        case .ragTool: RAGTool.name
+        case .amadeusPerformTool: AmadeusPerformTool.name
         case .memoryTool(let a): a
         case .delegateTool: SubAgentDefinition.toolName
         case .userAskTool: UserAskTool.name

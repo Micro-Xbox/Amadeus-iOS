@@ -88,6 +88,12 @@ extension AIChatViewModel {
     }
 
     func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+        let ragRun = UUID()
+        ragRunID = ragRun
+        defer {
+            // An older cancelled run must not release a newer run's resources.
+            if ragRunID == ragRun { endRAGTurn(); ragRunID = nil }
+        }
         do {
             try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks)
         } catch {
@@ -162,6 +168,10 @@ extension AIChatViewModel {
             messages.append(errMsg)
             return
         }
+        prepareRAGForCurrentTurn()
+        let ownedAmadeusTurnID = prepareAmadeusForCurrentTurn()
+        defer { endAmadeusTurnOnLoopExit(ownedTurnID: ownedAmadeusTurnID) }
+        try Task.checkCancellation()
         var provider = await makeAgentProvider(for: entry)
 
         // Set extended cache TTL globally for Anthropic request patching
@@ -667,7 +677,10 @@ extension AIChatViewModel {
             // on every request; measure them exactly for this iteration (they
             // can change mid-loop, e.g. the helper wrap-up path) so the guards
             // below and the calibration pair see the real fixed share.
-            contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: userSystemPrompt, tools: tools)
+            retainRAGForCurrentTurn()
+            updateRAGTool(in: &tools)
+            updateAmadeusPerformTool(in: &tools)
+            contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix, tools: tools)
             // [T-ctx-count-reasoning] Ask the provider that will send this
             // request whether past reasoning rides along; refreshed every
             // iteration because a group fallback can swap the provider.
@@ -1024,8 +1037,8 @@ extension AIChatViewModel {
                 stream = try await streamWithGroupFallback(
                     provider: provider,
                     messages: contextHistory,
-                    baseSystemPrompt: baseSystemPrompt,
-                    systemPrompt: userSystemPrompt,
+                    baseSystemPrompt: baseSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
+                    systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                     tools: tools,
                     model: activeModel,
                     lastContextTokens: dispatchInputTokens,
@@ -1275,8 +1288,8 @@ extension AIChatViewModel {
                         reminderStream = try await streamWithGroupFallback(
                             provider: provider,
                             messages: reminderHistory,
-                            baseSystemPrompt: baseSystemPrompt,
-                            systemPrompt: userSystemPrompt,
+                            baseSystemPrompt: baseSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
+                            systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                             tools: tools,
                             model: activeModel,
                             lastContextTokens: dispatchInputTokens,
@@ -1289,7 +1302,7 @@ extension AIChatViewModel {
                         reminderStream = try await streamWithAutoRetry(
                             provider: provider,
                             messages: reminderHistory,
-                            systemPrompt: userSystemPrompt,
+                            systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                             tools: tools,
                             maxTokens: dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens),
                             chatMessage: messages[msgIdx],
@@ -1387,8 +1400,8 @@ extension AIChatViewModel {
                     streamResult = try await streamWithGroupFallbackUntilContent(
                         provider: provider,
                         messages: applyRequestImageBudget(effectiveAgentHistory()),
-                        baseSystemPrompt: baseSystemPrompt,
-                        systemPrompt: userSystemPrompt,
+                        baseSystemPrompt: baseSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
+                        systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                         tools: tools,
                         model: activeModel,
                         lastContextTokens: dispatchInputTokens,
@@ -1410,7 +1423,7 @@ extension AIChatViewModel {
                         let retryStream = try await streamWithAutoRetry(
                             provider: provider,
                             messages: applyRequestImageBudget(effectiveAgentHistory()),
-                            systemPrompt: userSystemPrompt,
+                            systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                             tools: tools,
                             maxTokens: dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens),
                             chatMessage: messages[msgIdx],
@@ -1468,8 +1481,8 @@ extension AIChatViewModel {
                         streamResult = try await streamWithGroupFallbackUntilContent(
                             provider: provider,
                             messages: applyRequestImageBudget(effectiveAgentHistory()),
-                            baseSystemPrompt: baseSystemPrompt,
-                            systemPrompt: userSystemPrompt,
+                            baseSystemPrompt: baseSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
+                            systemPrompt: userSystemPrompt + ragSystemFragment + amadeusPromptSuffix,
                             tools: tools,
                             model: activeModel,
                             lastContextTokens: dispatchInputTokens,
@@ -1682,7 +1695,7 @@ extension AIChatViewModel {
             // what we actually send to Anthropic (summary-prepended view).
             if provider is AnthropicAgentProvider, let sid = sessionId {
                 keepAliveHistory = effectiveAgentHistory()
-                keepAliveSystemPrompt = userSystemPrompt
+                keepAliveSystemPrompt = userSystemPrompt + ragSystemFragment + amadeusPromptSuffix
                 keepAliveTools = tools
                 keepAliveEntry = ProviderConfigStore.shared.entry(for: activeEntryId ?? "")
                 logger.info("🔥 cache keep-alive: snapshot updated — session=\(sid.prefix(8)) history=\(self.agentHistory.count) tools=\(tools.count) sysPromptLen=\(userSystemPrompt.count) enhancedCache=\(self.enhancedCacheEnabled) cacheRead=\(turnUsage.cacheReadTokens) cacheCreate=\(turnUsage.cacheCreationTokens)")
@@ -1803,7 +1816,7 @@ extension AIChatViewModel {
                 } else {
                     remainingSpeak = ""
                 }
-                if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
+                if !isAmadeusSpeechControllingTurn, !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
                 let interruptCount = await MainActor.run { messages[msgIdx].streamInterruptCount }
                 let uiBlockCount = await MainActor.run { msgIdx < messages.count ? messages[msgIdx].blocks.count : -1 }
                 logger.info("[BlocksLost] PERSIST final (no-tool) sid=\(sessionId?.prefix(8) ?? "nil") agentParts=\(assistantMessage.parts.count) uiBlocks=\(uiBlockCount)")
@@ -1986,7 +1999,7 @@ extension AIChatViewModel {
                 } else {
                     remainingSpeak = ""
                 }
-                if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
+                if !isAmadeusSpeechControllingTurn, !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
             }
 
             // Execute each tool use and collect results
@@ -2182,6 +2195,31 @@ extension AIChatViewModel {
 
             // Signal that tools are done and we're waiting for the model's next response.
             guard msgIdx < messages.count else { break }
+
+            // [Amadeus] Section 2.3 Same-Hop Fallback:
+            // If this hop already streamed non-empty visible Kurisu text and its
+            // sole tool call was an accepted final `amadeus_perform`, persist an
+            // internal `.assistant` bridge row after tool_result so provider
+            // alternating turn invariants remain valid, finalize UI/usage/time,
+            // and exit without an extra LLM round-trip.
+            if !cancelledDuringToolExecution, !self.userDidCancel, !self.delegationResultsMuted,
+               shouldFinishSameHopAmadeusFallback(assistantText: assistantText, toolUseIds: toolEntries.map(\.id)) {
+                let bridgeMsg = AgentMessage(role: .assistant, parts: [.text(RawMessage.amadeusPerformanceBridgeText)])
+                let bridgeIdx = agentHistory.count
+                agentHistory.append(bridgeMsg)
+                if let pid = await persistAgentMessage(bridgeMsg), bridgeIdx < agentHistory.count {
+                    agentHistory[bridgeIdx].dbMessageId = pid
+                }
+                self.prevCommittedBlockCount = self.committedBlockCount
+                committedBlockCount = messages[msgIdx].blocks.count
+                self.committedBlockCount = committedBlockCount
+                messages[msgIdx].isAwaitingModelResponse = false
+                canResume = false
+                hitTurnLimit = false
+                logger.info("🎭[Amadeus] Same-Hop Fallback finalized turn after sole accepted final amadeus_perform")
+                break
+            }
+
             messages[msgIdx].isAwaitingModelResponse = true
 
             // If user cancelled during tool execution, commit everything and stop.

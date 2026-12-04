@@ -253,6 +253,8 @@ extension AIChatViewModel {
             tools.append(Self.userAskToolDefinition)
         }
 
+        updateRAGTool(in: &tools)
+        updateAmadeusPerformTool(in: &tools)
         return tools
     }
 

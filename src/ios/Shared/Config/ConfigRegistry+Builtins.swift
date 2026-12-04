@@ -1068,7 +1068,10 @@ extension ConfigRegistry {
             reader: { .string(syncV2Live() ? "v2" : "v1") }
         ))
 
-        if #available(iOS 17.0, *) {
+        if !SyncV2Bootstrap.isCloudAvailable {
+            let reason = "iCloud Sync is disabled in this local build."
+            syncFields.forEach { r.register(UnavailableField(base: $0, reason: reason)) }
+        } else if #available(iOS 17.0, *) {
             syncFields.forEach { r.register($0) }
         } else {
             let reason = "iCloud Sync requires iOS 17 or later and is unavailable on this device. There is no sync settings screen on this iOS version either."
@@ -1246,9 +1249,8 @@ extension ConfigRegistry {
             displayName: "App icon",
             description: "Home screen icon variant.",
             userDefaultsKey: "appIconMode",
-            cases: ["auto", "light", "dark", "legacy_light", "legacy_dark"],
-            valueLabels: ["auto": "Automatic", "light": "Light", "dark": "Dark",
-                          "legacy_light": "Classic light", "legacy_dark": "Classic dark"],
+            cases: ["auto", "light", "dark"],
+            valueLabels: ["auto": "Automatic", "light": "Light", "dark": "Dark"],
             defaultIndex: 0
         ))
         r.register(AppStorageStringField(

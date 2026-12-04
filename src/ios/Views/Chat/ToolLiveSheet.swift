@@ -771,6 +771,7 @@ func liveChildToolBlock(childSessionId: String?) -> (block: AssistantBlock, snap
     guard let childSessionId, let vm = ViewModelCache.shared.get(for: childSessionId) else { return nil }
     for msg in vm.messages.reversed() {
         for b in msg.blocks.reversed() where b.toolStatus != nil {
+            if case .amadeusPerformTool = b.kind { continue }
             switch b.toolStatus {
             case .streaming, .running:
                 // The child's own snapshots — the parent's array is keyed by
@@ -1159,7 +1160,7 @@ struct ToolLiveSheet: View {
                 // out to the step pill's trailing column (under the
                 // elapsed-duration "5s" text) so it lives next to where the
                 // user is already scanning timing info.
-                Text("Minis Computer")
+                Text("Amadeus Computer")
                     .font(.system(size: 15, weight: .semibold))
 
                 Spacer()
@@ -1390,6 +1391,10 @@ struct ToolLiveSheet: View {
             return "browser_use(\(truncateParam(action)))"
         case .readImageTool(let path):
             return "read_image(\(truncateParam(path)))"
+        case .ragTool:
+            return RAGTool.name
+        case .amadeusPerformTool:
+            return ""
         case .memoryTool(let action):
             return "\(truncateParam(action))"
         case .userAskTool:
@@ -1414,6 +1419,8 @@ struct ToolLiveSheet: View {
         case .fileEditTool: Image(systemName: "square.and.pencil")
         case .browserTool: Image(systemName: "globe")
         case .readImageTool: Image(systemName: "photo")
+        case .ragTool: Image(systemName: "brain")
+        case .amadeusPerformTool: Image(systemName: "waveform")
         case .memoryTool: Image(systemName: "brain.head.profile")
         case .delegateTool: Image(systemName: HelperAccent.icon)
         case .userAskTool: Image(systemName: "questionmark.bubble")
@@ -2841,22 +2848,25 @@ struct ToolLiveSheet: View {
 
     private var toolTitle: String {
         switch block.kind {
-        case .shellTool: return "Minis is using Shell"
-        case .fileReadTool: return "Minis is reading File"
-        case .fileWriteTool: return "Minis is using Editor"
-        case .fileEditTool: return "Minis is editing File"
-        case .browserTool: return "Minis is using Browser"
-        case .readImageTool: return "Minis is reading Image"
-        case .memoryTool: return "Minis is using Memory"
-        case .delegateTool: return "Minis is using an Agent"
-        case .userAskTool: return "Minis is asking you"
-        case .info: return "Minis"
-        case .text: return "Minis"
-        case .thinking: return "Minis"
+        case .shellTool: return "Amadeus is using Shell"
+        case .fileReadTool: return "Amadeus is reading File"
+        case .fileWriteTool: return "Amadeus is using Editor"
+        case .fileEditTool: return "Amadeus is editing File"
+        case .browserTool: return "Amadeus is using Browser"
+        case .readImageTool: return "Amadeus is reading Image"
+        case .ragTool: return RAGTool.title
+        case .amadeusPerformTool: return ""
+        case .memoryTool: return "Amadeus is using Memory"
+        case .delegateTool: return "Amadeus is using an Agent"
+        case .userAskTool: return "Amadeus is asking you"
+        case .info: return "Amadeus"
+        case .text: return "Amadeus"
+        case .thinking: return "Amadeus"
         }
     }
 
     private var toolSubtitle: String {
+        if case .ragTool = block.kind { return RAGTool.title }
         let raw = if let s = block.toolSummary, !s.isEmpty { s } else { block.toolDescription }
         return raw.replacingOccurrences(of: "\n", with: " ")
     }
@@ -2869,6 +2879,8 @@ struct ToolLiveSheet: View {
         case .fileEditTool(let p): return (p as NSString).lastPathComponent
         case .browserTool(let a): return a
         case .readImageTool(let p): return (p as NSString).lastPathComponent
+        case .ragTool: return RAGTool.title
+        case .amadeusPerformTool: return ""
         case .memoryTool(let a): return a
         default: return ""
         }
@@ -2882,6 +2894,8 @@ struct ToolLiveSheet: View {
         case .fileEditTool: return .orange
         case .browserTool: return .blue
         case .readImageTool: return .purple
+        case .ragTool: return .indigo
+        case .amadeusPerformTool: return .secondary
         case .memoryTool: return .pink
         case .delegateTool: return HelperAccent.color
         case .userAskTool: return .accentColor
@@ -3274,6 +3288,8 @@ private struct ToolPreviewThumbnail: View {
         case .readImageTool(let p):
             let name = (p as NSString).lastPathComponent
             return (!p.isEmpty && name != "/" && name.contains(".")) ? name : AppLocalized("Read image")
+        case .ragTool: return RAGTool.title
+        case .amadeusPerformTool: return ""
         case .memoryTool(let a): return a
         case .userAskTool: return AppLocalized("Question for you")
         default: return ""
@@ -3293,6 +3309,8 @@ private struct ToolPreviewThumbnail: View {
         case .fileEditTool: return .orange
         case .browserTool: return .blue
         case .readImageTool: return .purple
+        case .ragTool: return .indigo
+        case .amadeusPerformTool: return .secondary
         case .memoryTool: return .pink
         case .delegateTool: return HelperAccent.color
         case .userAskTool: return .accentColor

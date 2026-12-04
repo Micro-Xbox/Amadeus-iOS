@@ -206,6 +206,12 @@ struct AIChatView: View {
         // logs its own creation (🔑DRAFT), so the redundant per-init [SessionLoad]
         // line is dropped.
         _cached = StateObject(wrappedValue: CachedViewModel(sessionId: sessionId, initialGroupId: initialGroupId))
+        // [T-ios-navbar-menu-duplicate] Seed the Live2D-stage flag with its
+        // real value: starting at `false` and flipping in onAppear rebuilt the
+        // foreground and duplicated the nav bar's "..." item.
+        _isLive2DBackgroundActive = State(
+            initialValue: AmadeusSpeechService.shared.live2DBackgroundEnabled
+        )
         AIChatViewModel.onAppearTimestamp = CFAbsoluteTimeGetCurrent()
     }
     @StateObject private var oauth = ClaudeOAuthManager.shared
@@ -383,6 +389,21 @@ struct AIChatView: View {
     /// feeding as above. [T-keepawake-submenu] No "running" flag any more: the
     /// row is usable with or without a task.
     @State var screenSaverNowThisChat = false
+    /// Mirrors whether Amadeus Live2D backdrop is active behind the chat UI.
+    /// Seeded in `init` from AmadeusSpeechService so the first frame already
+    /// has the final value (no false→true flip after appear, see
+    /// AmadeusForegroundColorSchemeModifier / [T-ios-navbar-menu-duplicate]).
+    @State var isLive2DBackgroundActive: Bool
+    /// Delayed bottom scrim reveal on first Send (stays false on clean pre-send launch).
+    @State var isAmadeusLowerMaskRevealed = false
+    /// Live foreground stage height measured on the elastic `Color.clear` anchor
+    /// (always equals the exact system-proposed above-keyboard viewport, never inflated
+    /// by children).
+    @State var amadeusStageHeight: CGFloat = 0
+    /// Global maxY of the elastic foreground anchor, compared against `UIWindow.bounds.maxY`
+    /// and hardware `UIWindow.safeAreaInsets.bottom` to detect keyboard occlusion cleanly
+    /// without mixing software keyboard height into container safe-area math.
+    @State var amadeusStageMaxY: CGFloat = 0
     // Observe the in-app language so the view's body re-runs the moment
     // the user switches it. Without this, parts of the chat surface that
     // hold UIKit-bridged strings (PastableTextView placeholder, etc.)
@@ -492,7 +513,7 @@ struct AIChatView: View {
     /// Default chat title for sessions without a generated title. Sourced
     /// from SOUL.md (`name`), falls back to "Minis". Refreshed on .soulMdChanged.
     @State var soulName: String = SoulStore.cachedMetadata.name.isEmpty
-        ? "Minis" : SoulStore.cachedMetadata.name
+        ? "Amadeus" : SoulStore.cachedMetadata.name
 
     /// True when any sheet or fullScreenCover is presented (suppress auto-focus to avoid keyboard bugs).
     var hasOverlayPresented: Bool {
@@ -529,80 +550,69 @@ struct AIChatView: View {
     /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
     @State var missingMinisFileName: String?
 
-    var body: some View {
-        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
-        // the ~80-modifier chain below. Most of those modifiers (.sheet,
-        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
-        // from SwiftUI, whose size this module only learns at run time, so
-        // each step's result lives in its own dynamically sized stack buffer
-        // until body returns - and every one of those buffers held a full copy
-        // of this ZStack (message list, input bar, overlays). The 1.15 build
-        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
-        // 1MB main-thread stack running out while this body was first
-        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
-        // static frames - the rest was these copies). Behind AnyView each step
-        // carries one pointer plus its own modifier instead. The content type
-        // never changes, so AnyView keeps a stable identity and the subtree's
-        // state is preserved.
-        AnyView(ZStack {
-            // Messages — floating tool preview overlaid at bottom
-            // [T-error-banner-under-navbar] The error banner and transient
-            // notice used to sit in a top inset HERE, inside the content that
-            // iOS 26 runs up behind the navigation bar — so they were drawn at
-            // y = 0, under the status bar's clock and battery. They now live in
-            // `topBanners`, below the bar, with the scheduled-task banner.
-            messagesArea
-                .overlay(alignment: .bottom) {
-                    // Tool preview + input bar stacked at the bottom.
-                    // Both overlay on top of the message list for immersive scrolling.
-                    //
-                    // The slash / mention popup is attached to THIS stack as
-                    // a `.overlay(alignment: .bottom)` on a placeholder
-                    // sitting just above the input bar — that way SwiftUI's
-                    // own layout pins the popup's bottom edge to the input
-                    // bar's top edge directly, with no `inputBarHeight`
-                    // @State round-trip and no screen-bottom math. The
-                    // popup follows the input bar automatically when
-                    // attachments / waveform expand it, when the keyboard
-                    // animates, or when safe-area insets change.
-                    //
-                    // Popup uses the EXACT same constraint toolbar uses
-                    // with inputBar: bottom edge of popup = top edge of
-                    // inputBar, with the SAME gap (i.e. whatever VStack
-                    // spacing produces between toolbar and inputBar —
-                    // which is 0 here, the visual gap toolbar exhibits
-                    // comes from its own internal padding).
-                    //
-                    // To achieve this without re-implementing layout
-                    // math: popup is an `.overlay(alignment: .top)` on
-                    // the inputBar with `alignmentGuide(.top){$0[.bottom]}`
-                    // — this anchors popup's BOTTOM to inputBar's TOP.
-                    // The popup card carries its OWN bottom padding
-                    // equal to what the toolbar's own internal bottom
-                    // spacing produces, so the visual gap is identical
-                    // whether toolbar is visible or not. Popup ALWAYS
-                    // sits flush with inputBar top, covering the toolbar
-                    // when it's also there.
-                    // Wrap input stack in a ZStack so the popup can have a
-                    // sibling-level frame (full ZStack size) with proper hit
-                    // testing — `.overlay(alignment: .top)` on inputBar was
-                    // failing to receive touches for the popup card because
-                    // SwiftUI doesn't hit-test overlay content drawn outside
-                    // the host's own frame.
-                    //
-                    // Layout structure (z-order bottom→top inside ZStack):
-                    //   1. VStack { toolbar; inputBar } — anchored .bottom
-                    //   2. Popup with alignmentGuide pinning its BOTTOM
-                    //      edge to inputBar's TOP edge — also anchored
-                    //      .bottom, but `alignmentGuide(.bottom) { d in
-                    //      d[.bottom] + inputBarHeight }` would require
-                    //      reading inputBar height again. Instead we use
-                    //      `.padding(.bottom, inputBarHeight)` so the
-                    //      popup's bottom edge sits exactly at inputBar's
-                    //      top edge. inputBarHeight here is just the input
-                    //      bar (NOT including toolbar) so popup covers
-                    //      toolbar when both visible.
-                    ZStack(alignment: .bottom) {
+    /// [Amadeus §4.4] The composer stack — floating tool bar + input bar +
+    /// slash/mention popup — mounted as the top-most layer of whichever
+    /// container currently owns it (the chat stage, or the settled native
+    /// transcript sheet). Exactly ONE instance is mounted at any time, so the
+    /// single `PastableTextView`, `inputFocused` and `inputBarHeight` are
+    /// never shared between two composers. AnyView for the same reason as
+    /// `chatBaseStage` ([T-ios-chat-body-stack-erase]): it is mounted in two
+    /// places and must not multiply the generic depth of either.
+    var chatComposerLayer: AnyView {
+        // Tool preview + input bar stacked at the bottom.
+        // Both overlay on top of the message list for immersive scrolling.
+        //
+        // The slash / mention popup is attached to THIS stack as
+        // a `.overlay(alignment: .bottom)` on a placeholder
+        // sitting just above the input bar — that way SwiftUI's
+        // own layout pins the popup's bottom edge to the input
+        // bar's top edge directly, with no `inputBarHeight`
+        // @State round-trip and no screen-bottom math. The
+        // popup follows the input bar automatically when
+        // attachments / waveform expand it, when the keyboard
+        // animates, or when safe-area insets change.
+        //
+        // Popup uses the EXACT same constraint toolbar uses
+        // with inputBar: bottom edge of popup = top edge of
+        // inputBar, with the SAME gap (i.e. whatever VStack
+        // spacing produces between toolbar and inputBar —
+        // which is 0 here, the visual gap toolbar exhibits
+        // comes from its own internal padding).
+        //
+        // To achieve this without re-implementing layout
+        // math: popup is an `.overlay(alignment: .top)` on
+        // the inputBar with `alignmentGuide(.top){$0[.bottom]}`
+        // — this anchors popup's BOTTOM to inputBar's TOP.
+        // The popup card carries its OWN bottom padding
+        // equal to what the toolbar's own internal bottom
+        // spacing produces, so the visual gap is identical
+        // whether toolbar is visible or not. Popup ALWAYS
+        // sits flush with inputBar top, covering the toolbar
+        // when it's also there.
+        // Wrap input stack in a ZStack so the popup can have a
+        // sibling-level frame (full ZStack size) with proper hit
+        // testing — `.overlay(alignment: .top)` on inputBar was
+        // failing to receive touches for the popup card because
+        // SwiftUI doesn't hit-test overlay content drawn outside
+        // the host's own frame.
+        //
+        // Layout structure (z-order bottom→top inside ZStack):
+        //   1. VStack { toolbar; inputBar } — anchored .bottom
+        //   2. Popup with alignmentGuide pinning its BOTTOM
+        //      edge to inputBar's TOP edge — also anchored
+        //      .bottom, but `alignmentGuide(.bottom) { d in
+        //      d[.bottom] + inputBarHeight }` would require
+        //      reading inputBar height again. Instead we use
+        //      `.padding(.bottom, inputBarHeight)` so the
+        //      popup's bottom edge sits exactly at inputBar's
+        //      top edge. inputBarHeight here is just the input
+        //      bar (NOT including toolbar) so popup covers
+        //      toolbar when both visible.
+        // NOTE: the body below deliberately keeps the deep indentation it had
+        // while it lived inside `.overlay(alignment: .bottom)` — source-pinning
+        // tests in MinisTests/Standalone (e.g. ScheduledTaskDetailTests) match
+        // these lines verbatim, including their leading whitespace.
+                    AnyView(ZStack(alignment: .bottom) {
                         // Tap-outside catcher placed UNDER the popup (declared
                         // first → lower z-order). When the popup is visible,
                         // the catcher fills the ZStack and absorbs taps that
@@ -682,7 +692,77 @@ struct AIChatView: View {
                         }
                         inputPopupOverlay
                             .padding(.bottom, inputBarHeight)
+                    })
+    }
+
+    private var chatBaseStage: some View {
+        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
+        // the ~80-modifier chain below. Most of those modifiers (.sheet,
+        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
+        // from SwiftUI, whose size this module only learns at run time, so
+        // each step's result lives in its own dynamically sized stack buffer
+        // until body returns - and every one of those buffers held a full copy
+        // of this ZStack (message list, input bar, overlays). The 1.15 build
+        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
+        // 1MB main-thread stack running out while this body was first
+        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
+        // static frames - the rest was these copies). Behind AnyView each step
+        // carries one pointer plus its own modifier instead. The content type
+        // never changes, so AnyView keeps a stable identity and the subtree's
+        // state is preserved.
+        AnyView(ZStack {
+            if isLive2DBackgroundActive {
+                Live2DWebView(controller: AmadeusSpeechService.shared.live2DController)
+                    .ignoresSafeArea(.all)
+                    .ignoresSafeArea(.keyboard)
+                    .allowsHitTesting(false)
+                // [Amadeus §4.4] Cool dark-slate gradient scrim: 0% before the
+                // first Send, then feathered across `0.48 → 0.58` (matching the
+                // +20pt chin-aligned lower list) and lifted smoothly with
+                // `.easeOut` when the keyboard raises the lower transcript,
+                // filled continuously to the very bottom pixel of the screen.
+                AmadeusBackdropScrimView(
+                    revealed: isAmadeusLowerMaskRevealed,
+                    splitRatio: amadeusScrimSplitRatio
+                )
+                .animation(
+                    .easeOut(duration: AmadeusStageLayoutConfig.scrimKeyboardTransitionDuration),
+                    value: isAmadeusKeyboardCoveringBottom
+                )
+                .ignoresSafeArea(.all)
+                .ignoresSafeArea(.keyboard)
+                .allowsHitTesting(false)
+            }
+            ZStack {
+                // Messages — floating tool preview overlaid at bottom
+            // [T-error-banner-under-navbar] The error banner and transient
+            // notice used to sit in a top inset HERE, inside the content that
+            // iOS 26 runs up behind the navigation bar — so they were drawn at
+            // y = 0, under the status bar's clock and battery. They now live in
+            // `topBanners`, below the bar, with the scheduled-task banner.
+            // [Amadeus §4.4] Foreground layout is anchored strictly to an
+            // elastic `Color.clear` whose frame always equals the exact system-
+            // proposed above-keyboard viewport (zero child-driven inflation or
+            // feedback loop). Layer 1 (immutable chin-aligned lower transcript)
+            // and Layer 2 (composer stack) are independent `.overlay(alignment: .bottom)`
+            // layers on that anchor, so the transcript container can never
+            // inflate the stage or push `inputBar` behind the keyboard.
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .global)
+                } action: { rect in
+                    if rect.height > 0, abs(rect.height - amadeusStageHeight) > 0.5 {
+                        amadeusStageHeight = rect.height
                     }
+                    if rect.maxY > 0, abs(rect.maxY - amadeusStageMaxY) > 0.5 {
+                        amadeusStageMaxY = rect.maxY
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    amadeusStageMessagesContainer
+                }
+                .overlay(alignment: .bottom) {
+                    chatComposerLayer
                 }
                 // Collapse the expanded speech player on a tap anywhere in the chat
                 // area. Attached as a SIMULTANEOUS TapGesture directly on the content
@@ -751,8 +831,14 @@ struct AIChatView: View {
 
             // Full-screen kernel boot overlay
             kernelBootOverlay
+            }
+            .background(isLive2DBackgroundActive ? Color.clear : ChatColors.background)
+            .ignoresSafeArea(
+                .keyboard,
+                edges: ((voiceInputActive && !voiceVM.isEditingTranscript) || keyboardUndocked) ? .bottom : []
+            )
         })
-        .background(ChatColors.background)
+        .background(isLive2DBackgroundActive ? Color(white: 19 / 255) : ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true
@@ -781,6 +867,7 @@ struct AIChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
                 }
+                .frame(maxWidth: .infinity)
         }
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an
@@ -813,6 +900,8 @@ struct AIChatView: View {
         // [T-ios-navbar-menu-baritem] Outside the equatable host on purpose:
         // its update pass is what refreshes the menu's action closures.
         .background(navBarMenuInstaller)
+        .environment(\.amadeusBackgroundActive, isLive2DBackgroundActive)
+        .modifier(AmadeusForegroundColorSchemeModifier(active: isLive2DBackgroundActive))
         .sheet(item: $titlePillEditSession) { session in
             SessionEditSheet(session: session) { newTitle, newCategory in
                 Task {
@@ -1007,6 +1096,10 @@ struct AIChatView: View {
         .modifier(RerunFromToolBlockListener(vm: vm))
         .modifier(ChatSearchHostModifier(search: vm.chatSearch, isActive: $isChatSearchActive,
                                          inputFocused: $inputFocused))
+    }
+
+    private var chatWithMediaPickers: some View {
+        AnyView(chatBaseStage)
         .fullScreenCover(item: $previewVideoFile) { fileURL in
             MinisVideoFullscreenPlayer(fileURL: fileURL)
         }
@@ -1328,6 +1421,10 @@ struct AIChatView: View {
                 minisLogger.error("File import failed: \(error.localizedDescription)")
             }
         }
+    }
+
+    private var chatWithSessionLifecycle: some View {
+        AnyView(chatWithMediaPickers)
         // [T-minisurl-wrong-active-session] A draft opened from the UI has
         // sessionId nil at onAppear; when send() creates the real session,
         // adopt it as the frontmost one here — this view being mounted IS the
@@ -1335,6 +1432,18 @@ struct AIChatView: View {
         // reachable from RPC/share/intents) can no longer provide.
         .onReceive(AlwaysOnController.shared.$visibleEffective.removeDuplicates()) { keepAwakeThisChat = $0 }
         .onReceive(AlwaysOnController.shared.$visibleScreenSaverNow.removeDuplicates()) { screenSaverNowThisChat = $0 }
+        .onReceive(
+            AmadeusSpeechService.shared.$live2DBackgroundEnabled
+                .removeDuplicates()
+        ) { isLive2DBackgroundActive = $0 }
+        .onChange(of: vm.messages.isEmpty) { isEmpty in
+            if isEmpty && !vm.isLoadingSession {
+                isAmadeusLowerMaskRevealed = false
+                AmadeusSpeechService.shared.resetCharacterToDefaultIfNeeded()
+            } else if !isEmpty && !isAmadeusLowerMaskRevealed {
+                isAmadeusLowerMaskRevealed = true
+            }
+        }
         .onChange(of: vm.sessionId) { newId in
             if let newId { AIChatViewModel.activeSessionId = newId }
             // [T-always-on] Draft → real id on the first send: keep the chat's
@@ -1370,6 +1479,9 @@ struct AIChatView: View {
             vm.draftId = draftId
             vm.remoteDeviceId = remoteDeviceId
             vm.initialGroupId = initialGroupId
+            isLive2DBackgroundActive = AmadeusSpeechService.shared.live2DBackgroundEnabled
+            isAmadeusLowerMaskRevealed = !vm.messages.isEmpty
+            AmadeusSpeechService.shared.handleChatViewVisibilityChanged(sessionId: vm.sessionId, draftId: vm.draftId, isVisible: true)
             // Snapshot total session count once so the New-Chat onboarding
             // grid only appears for first-time users (no prior sessions).
             // [T-ios-session-coldload-listsessions-block] Use the bare
@@ -1530,6 +1642,8 @@ struct AIChatView: View {
             CrashBreadcrumbs.record("page.hide",
                                     detail: "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft"))
             AlwaysOnController.shared.chatDisappeared(key: vm.sessionId ?? vm.draftId)
+            AmadeusSpeechService.shared.setFullscreenOverlayPaused(false)
+            AmadeusSpeechService.shared.handleChatViewVisibilityChanged(sessionId: vm.sessionId, draftId: vm.draftId, isVisible: false)
             // [T-voice-inputbar-collapse-selfheal] The health probe must not
             // outlive the view — its report would describe a composer that no
             // longer exists.
@@ -1592,16 +1706,14 @@ struct AIChatView: View {
         // panel still lifts above the keyboard while editing, and text mode is
         // untouched.
         //
-        // [T-ipad-floating-keyboard] Same opt-out while the iPad keyboard
-        // floats: SwiftUI's avoidance still lifted the composer by a docked
-        // keyboard's height, leaving an empty band under it with the keyboard
-        // somewhere else on screen. One modifier for both conditions — a
-        // second, outer `.ignoresSafeArea` could not undo an inner one that
-        // respects the keyboard.
-        .ignoresSafeArea(
-            .keyboard,
-            edges: ((voiceInputActive && !voiceVM.isEditingTranscript) || keyboardUndocked) ? .bottom : []
-        )
+        // [T-ipad-floating-keyboard] Keyboard avoidance ([T-voice-bg-fg-gap],
+        // [T-ipad-floating-keyboard]) lives on the chat foreground ZStack inside
+        // AnyView so the underlying Live2DWebView keeps full screen height when
+        // the keyboard opens.
+    }
+
+    var body: some View {
+        AnyView(chatWithSessionLifecycle)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard UIDevice.current.userInterfaceIdiom == .pad,
                   let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }

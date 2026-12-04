@@ -70,6 +70,8 @@ extension AIChatViewModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !fullText.isEmpty else { return }
 
+        // Clear any active Amadeus performance first so dual voices never collide.
+        AmadeusSpeechService.shared.stopAll(reason: "manual_read_reply")
         // Clear whatever THIS session is playing/queuing so the replay starts
         // clean — other concurrent sessions' queued speech is left alone.
         stopSpeechForThisSession()
@@ -92,7 +94,7 @@ extension AIChatViewModel {
         // sizing / dynamic window behave the same as live playback.
         let (sentences, _) = extractNewSentences(from: fullText, spokenOffset: 0)
         let units = sentences.isEmpty ? [fullText] : sentences
-        for s in units { speakQueued(s) }
+        for s in units { speakQueued(s, bypassAmadeusSuppression: true) }
     }
 
     /// [T-readaloud-menu-force-unmute] Lift a TEMPORARY mute because the user
@@ -249,8 +251,8 @@ extension AIChatViewModel {
         // force-flushed text instead of speaking it. `speakEnabled` is a live proxy
         // for VoiceOutputState.shared, so this reflects the latest global state —
         // not a stream-start snapshot.
-        guard canSpeakNow else {
-            VoiceLog.log("feedDynamicTTS DROP — read-replies off (speakEnabled=\(speakEnabled) capturing=\(VoiceModePreference.shared.isCapturing))")
+        guard !isAmadeusSpeechControllingTurn, canSpeakNow else {
+            VoiceLog.log("feedDynamicTTS DROP — read-replies off (speakEnabled=\(speakEnabled) capturing=\(VoiceModePreference.shared.isCapturing) amadeus=\(isAmadeusSpeechControllingTurn))")
             return ""
         }
 
@@ -330,11 +332,11 @@ extension AIChatViewModel {
     /// Used for streaming text playback — sentences are queued in order.
     /// AVSpeechSynthesizer automatically queues multiple speak() calls; the cloud
     /// player keeps its own ordered queue + synthesize pipeline.
-    func speakQueued(_ rawText: String) {
+    func speakQueued(_ rawText: String, bypassAmadeusSuppression: Bool = false) {
         // Strip emoji / non-speakable glyphs before TTS.
         let text = VoiceTextSanitizer.sanitize(rawText)
-        guard canSpeakNow, !text.isEmpty else {
-            VoiceLog.log("speakQueued SKIP — speakEnabled=\(speakEnabled) isCapturing=\(AudioSessionCoordinator.shared.isCapturing) empty=\(text.isEmpty)")
+        guard (bypassAmadeusSuppression || !isAmadeusSpeechControllingTurn), canSpeakNow, !text.isEmpty else {
+            VoiceLog.log("speakQueued SKIP — speakEnabled=\(speakEnabled) isCapturing=\(AudioSessionCoordinator.shared.isCapturing) amadeus=\(isAmadeusSpeechControllingTurn) empty=\(text.isEmpty)")
             return
         }
         isReadingAloud = true

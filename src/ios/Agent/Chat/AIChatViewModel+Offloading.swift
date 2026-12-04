@@ -29,7 +29,8 @@ extension AIChatViewModel {
     /// re-issuing its own earlier `file_write` pasted the placeholder back in.
     ///
     /// Mirrors Android `ContextOffload.SYSTEM_NOTICE_TAG`.
-    nonisolated static let offloadedStubNoticeTag = "[Minis System Notice]"
+    nonisolated static let offloadedStubNoticeTag = "[Amadeus System Notice]"
+    private nonisolated static let legacyOffloadedStubNoticeTag = "[Minis System Notice]"
 
     /// Envelope opener for the current stub format. Kept separate from the tag
     /// so detection can require BOTH (a bare `<system-reminder>` is a legitimate
@@ -55,7 +56,7 @@ extension AIChatViewModel {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix(offloadedStubPrefix) { return true }
         return trimmed.hasPrefix(offloadedStubEnvelope)
-            && trimmed.contains(offloadedStubNoticeTag)
+            && (trimmed.contains(offloadedStubNoticeTag) || trimmed.contains(legacyOffloadedStubNoticeTag))
     }
 
     /// The pruned-argument notice handed to the model in place of a `file_write`
@@ -443,7 +444,7 @@ extension AIChatViewModel {
             let dbId = msg.dbMessageId?.prefix(8) ?? "----"
             perMsg.append("[\(idx) \(msg.role.rawValue) db=\(dbId) ~\(msgTok)tok | \(partTags.joined(separator: ","))]")
         }
-        let totalTokens = Int(Double(totalChars) / 3.5) + imageTokens
+        let totalTokens = Int(Double(totalChars) / 3.5) + imageTokens + ragContextTokenReserve + amadeusPerformTokenReserve
         biggest.sort { $0.chars > $1.chars }
         let top = biggest.prefix(5).map { "[\($0.msgIdx)\($0.kind)=\($0.chars)c]" }.joined(separator: " ")
         logger.verbose("[CompactDiag] estimate caller=\(caller) slice=\(slice.count) total=\(totalTokens)tok (\(totalChars)chars+\(imageTokens)imgTok) bigParts(≥2kc): \(top)")

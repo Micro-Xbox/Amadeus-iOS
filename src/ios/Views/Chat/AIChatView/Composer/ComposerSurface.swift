@@ -99,15 +99,48 @@ struct FloatingCircleButtonSurface: ViewModifier {
 /// fill and BOTH shadows byte-for-byte, including the dark-mode-only top shadow
 /// that lifts the bar off the message list.
 struct ComposerSurface: ViewModifier {
+    @Environment(\.amadeusBackgroundActive) private var isAmadeusBackgroundActive
+
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
+        RoundedRectangle(cornerRadius: AmadeusStageLayoutConfig.capsuleCornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
+            // [Amadeus §4.4] iOS 26+: ALWAYS Apple's native Liquid Glass, with
+            // or without the Live2D stage. Over the stage the foreground runs
+            // in `.dark` and the cool dark-slate scrim fills the screen bottom,
+            // so the glass refracts a dark backdrop with its own specular rim —
+            // no hand-rolled material / fill / stroke on top of it. A light
+            // cool-slate TINT (still the native Glass API) keeps the
+            // placeholder and bare SF Symbols crisp even before the first Send,
+            // when the capsule floats directly over the white lab coat.
             content
-                .glassEffect(.regular, in: shape)
+                .glassEffect(
+                    isAmadeusBackgroundActive
+                        ? .regular.tint(AmadeusStageLayoutConfig.scrimColor.opacity(AmadeusStageLayoutConfig.capsuleGlassTintOpacity))
+                        : .regular,
+                    in: shape
+                )
                 .clipShape(shape)
+        } else if isAmadeusBackgroundActive {
+            // iOS 18 fallback over the Live2D stage only: smoked dark material
+            // painted INSIDE the rounded shape ([T-popup-white-patch]).
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Color.black.opacity(AmadeusStageLayoutConfig.capsuleSmokedTintOpacity))
+                    }
+                    .environment(\.colorScheme, .dark)
+                }
+                .clipShape(shape)
+                .overlay(
+                    shape.strokeBorder(
+                        Color.white.opacity(AmadeusStageLayoutConfig.capsuleBorderOpacity),
+                        lineWidth: 0.6
+                    )
+                )
         } else {
             content
                 .background(shape.fill(ChatColors.inputBg))
@@ -153,7 +186,7 @@ struct ComposerContextGlow: View {
     /// Must match ComposerSurface's shape exactly: it is the stroke path and
     /// the clip that keeps the glow inside the wall.
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
+        RoundedRectangle(cornerRadius: AmadeusStageLayoutConfig.capsuleCornerRadius, style: .continuous)
     }
     private var color: Color {
         tier == .critical ? Color(UIColor.systemRed) : Color(UIColor.systemOrange)

@@ -168,7 +168,7 @@ check("writes through the store on the main actor and returns the variable name"
       intent.contains("try await MainActor.run {\n            try EnvVarStore.shared.saveFromShortcut(suffix: suffix, text: text)")
       && intent.contains("return .result(value: key,"))
 
-let pbx = source("Minis.xcodeproj/project.pbxproj")
+let pbx = source("Amadeus.xcodeproj/project.pbxproj")
 check("registered in the Xcode project (file ref, build file, group, sources)",
       pbx.components(separatedBy: "SaveEnvVarIntent.swift").count - 1 == 6)
 let xc = source("Localizable.xcstrings")

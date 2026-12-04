@@ -206,30 +206,32 @@ extension AIChatViewModel {
 
         // Loop-detector pre-check: short-circuit when the model is stuck
         // in a runaway pattern (unknown tool spam, no-progress polling, etc).
-        let loopPreCheck = toolLoopDetector.check(toolName: tu.name, params: tu.args)
-        if loopPreCheck.level == .critical, let blockedMsg = loopPreCheck.message {
-            toolOutput = blockedMsg
-            toolSuccess = false
-            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
-                messages[msgIdx].blocks[blockIdx].content = blockedMsg
-                messages[msgIdx].blocks[blockIdx].toolStatus = .failed(message: "loop blocked")
+        if tu.name != AmadeusPerformTool.name {
+            let loopPreCheck = toolLoopDetector.check(toolName: tu.name, params: tu.args)
+            if loopPreCheck.level == .critical, let blockedMsg = loopPreCheck.message {
+                toolOutput = blockedMsg
+                toolSuccess = false
+                if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                    messages[msgIdx].blocks[blockIdx].content = blockedMsg
+                    messages[msgIdx].blocks[blockIdx].toolStatus = .failed(message: "loop blocked")
+                }
+                toolLoopDetector.record(
+                    toolName: tu.name, params: tu.args,
+                    result: nil, errorMessage: blockedMsg, toolCallId: tu.id
+                )
+                let blockedSnap = ToolSnapshot(type: .text, text: blockedMsg, mediaRef: nil, duration: nil)
+                let item = ToolSnapshotItem(
+                    id: tu.id, toolName: tu.name, snapshot: blockedSnap,
+                    mediaResolver: await ChatStore.shared.mediaFileURLResolver()
+                )
+                return ToolExecOutcome(
+                    toolId: tu.id, toolName: tu.name,
+                    resultPart: .toolResult(id: tu.id, name: tu.name, content: blockedMsg, isError: true),
+                    snapshotEntry: (toolName: tu.name, snapshot: blockedSnap),
+                    snapshotItem: item,
+                    cancelled: false
+                )
             }
-            toolLoopDetector.record(
-                toolName: tu.name, params: tu.args,
-                result: nil, errorMessage: blockedMsg, toolCallId: tu.id
-            )
-            let blockedSnap = ToolSnapshot(type: .text, text: blockedMsg, mediaRef: nil, duration: nil)
-            let item = ToolSnapshotItem(
-                id: tu.id, toolName: tu.name, snapshot: blockedSnap,
-                mediaResolver: await ChatStore.shared.mediaFileURLResolver()
-            )
-            return ToolExecOutcome(
-                toolId: tu.id, toolName: tu.name,
-                resultPart: .toolResult(id: tu.id, name: tu.name, content: blockedMsg, isError: true),
-                snapshotEntry: (toolName: tu.name, snapshot: blockedSnap),
-                snapshotItem: item,
-                cancelled: false
-            )
         }
 
         // JSON Repair (T-tool-json-repair b2c4f8a6).
@@ -422,6 +424,54 @@ extension AIChatViewModel {
             )
         }
 
+        if tu.name == AmadeusPerformTool.name {
+            let hasVisibleTextInHop: Bool = {
+                guard msgIdx < messages.count else { return false }
+                let upper = min(blockIdx, messages[msgIdx].blocks.count)
+                for i in stride(from: upper - 1, through: 0, by: -1) {
+                    let blk = messages[msgIdx].blocks[i]
+                    switch blk.kind {
+                    case .amadeusPerformTool, .thinking: continue
+                    case .text:
+                        if !blk.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            return true
+                        }
+                    default: return false
+                    }
+                }
+                return false
+            }()
+            let outcome = await executeAmadeusPerformToolCall(
+                id: tu.id,
+                arguments: toolArgs,
+                hasVisibleTextInCurrentHop: hasVisibleTextInHop
+            )
+            let finalOutput = outcome.output.isEmpty ? "(no output)" : outcome.output
+            let amadeusSuccess = !outcome.isError
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                let blk = messages[msgIdx].blocks[blockIdx]
+                blk.content = ""
+                blk.toolStatus = amadeusSuccess
+                    ? .success
+                    : .failed(message: finalOutput.components(separatedBy: "\n").first ?? "Failed")
+            }
+            let snapshot = ToolSnapshot(type: .text, text: finalOutput, mediaRef: nil, duration: nil)
+            let snapshotResolver = await ChatStore.shared.mediaFileURLResolver()
+            let snapshotItem = ToolSnapshotItem(
+                id: tu.id, toolName: tu.name, snapshot: snapshot, mediaResolver: snapshotResolver
+            )
+            let resultPart = AgentContentPart.toolResult(
+                id: tu.id, name: tu.name, content: finalOutput, isError: !amadeusSuccess
+            )
+            return ToolExecOutcome(
+                toolId: tu.id, toolName: tu.name,
+                resultPart: resultPart,
+                snapshotEntry: (toolName: tu.name, snapshot: snapshot),
+                snapshotItem: snapshotItem,
+                cancelled: false
+            )
+        }
+
         let argsJson: String = {
             if let data = try? JSONSerialization.data(withJSONObject: toolArgs),
                let str = String(data: data, encoding: .utf8) {
@@ -432,6 +482,9 @@ extension AIChatViewModel {
 
         do {
         switch tu.name {
+        case RAGTool.name:
+            toolOutput = try await executeRAGSearch(arguments: toolArgs)
+            toolSuccess = true
         case "shell_execute":
             let (command, timeout, delay) = parseToolInput(from: argsJson)
 
@@ -650,7 +703,7 @@ extension AIChatViewModel {
                     ensureParentDirsInMetaDB(for: path)
                     ensureFakefsMetadata(for: path, isDirectory: isDir.boolValue)
                 }
-                toolOutput += "\n\n[minis] New/modified files:"
+                toolOutput += "\n\n[amadeus] New/modified files:"
                 for path in newOrModified.keys.sorted() {
                     if let url = linuxPathToMinisURL(path) {
                         toolOutput += "\n  \(url)"
@@ -1409,7 +1462,7 @@ extension AIChatViewModel {
     /// nothing exists there.
     nonisolated static func readImageFailureText(pathArg: String, resolved: Bool, fileSize: Int?) -> String {
         guard resolved else {
-            return "Error: '\(pathArg)' is not a readable Minis path. Use a path under /var/minis/ (e.g. /var/minis/workspace/chart.png) or a minis:// URL."
+            return "Error: '\(pathArg)' is not a readable Amadeus path. Use a path under /var/minis/ (e.g. /var/minis/workspace/chart.png) or a minis:// URL."
         }
         guard let size = fileSize else {
             return "Error: No file at '\(pathArg)'. If a command in this same turn creates it, read it in the next turn after that command has finished."

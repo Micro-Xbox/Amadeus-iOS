@@ -114,20 +114,18 @@ struct ChatSendButton: View {
             // nothing to press, so nothing to press twice. Same 34 pt footprint as
             // the glyphs below, so the row does not move.
             if isWaitingToSendVoice {
-                ZStack {
-                    Image(systemName: "circle.fill")
-                        .font(.system(size: 34))
-                        .foregroundStyle(ChatColors.sendButtonDisabled)
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 28, height: 32)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
             } else if vm.isProcessing && canEnqueue {
                 returnModeMenu(primaryAction: onEnqueue) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 34))
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(ChatColors.sendButton)
+                        .frame(width: 28, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("Add to queue", comment: "VoiceOver label for the send button while a reply is generating"))
                 .accessibilityHint(Text("Queues this message to send after the current reply finishes", comment: "VoiceOver hint for the queue button"))
@@ -159,9 +157,11 @@ struct ChatSendButton: View {
                         vm.stopByUser()
                     }
                 }) {
-                    Image(systemName: "stop.circle.fill")
-                        .font(.system(size: 34))
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.red)
+                        .frame(width: 28, height: 32)
+                        .contentShape(Rectangle())
                 }
                 // Hosted here rather than on the chat root: this button owns the
                 // decision, and the existing "Task Running" alert up there belongs
@@ -205,9 +205,11 @@ struct ChatSendButton: View {
                 // open from the grey button too (switching Return mode before
                 // typing is the common case). The tap is gated instead.
                 returnModeMenu(primaryAction: { if canSend { onSend() } }) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 34))
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(canSend ? ChatColors.sendButton : ChatColors.sendButtonDisabled)
+                        .frame(width: 28, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }

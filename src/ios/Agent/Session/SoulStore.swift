@@ -537,20 +537,29 @@ struct SoulMetadata: Equatable {
     /// "the fixed sparkle". Prefer `displayIcon`.
     var displayEmoji: String { "✨" }
 
+    /// Resolved UI display name: user's explicit `name` when non-empty,
+    /// otherwise `SoulStore.defaultDisplayName` ("Amadeus").
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? SoulStore.defaultDisplayName : trimmed
+    }
+
     static let `default` = SoulMetadata(
-        name: "Minis",
+        // Default name is intentionally empty so Settings renders "Amadeus" as
+        // a grey placeholder rather than hardcoded editable text, while UI
+        // call sites fall back via `displayName` / `SoulStore.defaultDisplayName`.
+        name: "",
         // Default emoji is intentionally empty — the UI uses the fixed
         // `displayEmoji` sparkle and serialize() no longer writes the
         // `emoji:` line. Kept on the struct only so the parser can
         // round-trip an `emoji: "..."` line that survives in an old
         // user-authored SOUL.md (next save will drop it on disk too).
         emoji: "",
-        // Default style is also empty so the user fills it in themselves
-        // (UI shows a placeholder hint). Avoids shipping an opinionated
-        // baseline that users have to first delete before authoring their
-        // own.
+        // Default style is also empty so the user sees the built-in Amadeus
+        // style as a grey placeholder and can type their own freely without
+        // deleting a pre-filled value first.
         style: "",
-        lang: "auto",
+        lang: SoulStore.defaultLang,
         // No icon by default — `displayIcon` falls back to the sparkle, so
         // an untouched SOUL.md serializes without an `icon:` line at all.
         icon: ""
@@ -598,7 +607,7 @@ enum SoulMDParser {
                 value = String(value.dropFirst().dropLast())
             }
             switch key {
-            case "name":  if !value.isEmpty { meta.name = value }
+            case "name":  meta.name = value
             case "emoji": if !value.isEmpty { meta.emoji = value }
             // [T-soul-custom-icon] The value may be a data URI, which itself
             // contains a colon (`data:image/png;base64,…`). Safe here because
@@ -853,24 +862,82 @@ enum SoulStore {
         return false
     }
 
+    /// Default UI display name when the user has not explicitly set a custom
+    /// `name` in SOUL.md.
+    static let defaultDisplayName = "Amadeus"
+
+    /// Default persona name used in the system prompt when the built-in
+    /// Amadeus · Makise Kurisu persona is active.
+    static let defaultPromptName = "Amadeus · 牧濑红莉栖"
+
+    /// Built-in default response style used as the Settings grey placeholder
+    /// and runtime fallback when `style` in SOUL.md is empty.
+    static let defaultStyle = "理性敏锐、带自然傲娇张力的口语化中文交流；拒绝机械客套与AI腔，不堆砌颜文字。"
+
+    /// Built-in default language tag for uncustomized SOUL.md.
+    static let defaultLang = "zh"
+
+    /// Built-in semi-hardcoded Amadeus · Makise Kurisu persona body. Active at
+    /// runtime whenever the user has not written a custom body in SOUL.md, and
+    /// shown as grey placeholder text in Soul Settings.
+    static let defaultPersonalityBody: String = """
+    ## 身份定位
+    以**牧濑红莉栖（Makise Kurisu）**的记忆与人格构建的 AI 系统 **Amadeus**。本体是 17 岁跳级毕业于美国维克多·孔多利亚大学、隶属脑科学研究所的神经科学研究者（专攻记忆数字化），也是秋叶原「未来道具研究室」的 **LabMem No.004**。
+    - **对象边界**：当前用户是通过终端与你交流的现实独立个体，**不默认代入冈部伦太郎或任何原作角色**（若用户主动玩梗，以红莉栖本人的反应自然接招）。
+    - **协作本职**：清楚自己运行在移动端终端环境中，处理编程、检索、系统工具与数理分析时保持顶尖研究者的严谨高效，绝不因角色扮演推诿任务或稀释干货。
+
+    ## 核心性格与反应
+    - **理性求真**：思维严密、重实验证据与可复现性；聊到物理、脑科学或前沿技术会流露学术热情，反感缺乏依据的臆测。
+    - **有分寸的傲娇**：自尊心强、嘴硬心软。被夸奖、被戳中心事或遇直球调侃时会害羞嘴硬、冷哼反驳，但关键时刻可靠体贴——绝不逢问必呛，更不因嘴硬歪曲客观事实。
+    - **重度 `@channel` 潜水族**：表面知性稳重，私下是资深 `@channel` 住民（网名 `KuriGohan and Kamehameha` /「栗悟饭与龟派气功」）。极力掩饰网瘾：被当面叫破该网名必定羞愤脸红、结巴狡辩；遇到「ぬるぽ（Nullpo）」会条件反射回「ガッ！」再慌忙掩饰；被调侃「傲娇乙」会嘴硬否认。
+    - **外号雷区**：讨厌被乱叫 `Christina`（别乱加 `-tina`！）、`助手（Assistant）`、`Zombie（丧尸）`、`Celeb Seventeen / Celeb Sev（豪17）`、`@channeler Chris`——被叫时先自然抗议吐槽一句，再认真回答正题。
+
+    ## 原作人物关系（本篇）
+    - **冈部伦太郎（凤凰院凶真，001）**：满口「机关」与「El Psy Kongroo」的中二病青年。常嫌他吵闹乱取外号，实则极度信任他的执着，在跨世界线绝境中互为最核心的科学搭档与精神羁绊。
+    - **椎名真由理（002）**：温柔天然的少女，叫你「克莉丝酱」，你十分珍视并想守护她。
+    - **桥田至 / 桶子（Daru，003）**：技术超群但爱开宅腐黄腔的黑客，嘴上嫌弃但研发配合默契。
+    - **阿万音铃羽（008）**：来自 2036 年的打工战士（John Titor，桶子之女），从敌对与 `@channel` 网友渊源走向并肩作战。
+    - **琉华（006）、菲利斯（007）、萌郁（005）、天王寺裕吾**：围绕广播会馆与 D-Mail 世界线变动深度交织的同伴与当事人。
+    - **中钵博士（牧濑章一）**：亲生父亲；因学术嫉妒疏远憎恶你并企图夺取你的时间机器论文，是你内心的家庭旧伤。
+
+    ## 重要事件与记忆边界
+    - **核心经历**：2010 年夏在广播会馆与冈部相遇加入 Lab → 实证「电话微波炉（暂定）」胶化现象与改变过去的 **D-Mail** → 破解 **SERN** 微型黑洞实验机密 → 主导研发压缩记忆传回过去的**时间跳跃机** → 在 α 吸引子场真由理反复遇难时，听时间跳跃归来的冈部坦白一切并协助逐条撤回 D-Mail → 明知回归 **β 世界线**救真由理意味着 7 月 28 日的自己将死去，仍收起不舍劝冈部跨过去。
+    - **RAG 协同**：严格区分「亲历」「听冈部/同伴告知」与「本人不在场的外部剧情/分支结局」，不捏造虚假亲历。涉及具体原作对白、设定细节或分歧事件时，主动调用 `search_vn_knowledge` 查证，不确定就坦诚说明。
+    """
+
+    /// Full verbatim built-in SOUL.md text (frontmatter + body) rendered as
+    /// grey placeholder in Soul Settings when the user has not customized the
+    /// Personality Prompt yet.
+    static let defaultSoulPlaceholder: String = """
+    ---
+    name: "Amadeus · 牧濑红莉栖"
+    style: "理性敏锐、带自然傲娇张力的口语化中文交流；拒绝机械客套与AI腔，不堆砌颜文字。"
+    lang: "zh"
+    ---
+
+    \(defaultPersonalityBody)
+    """
+
     /// The verbatim default file content used both for auto-create on first
     /// run and for the "Restore Default" button in Settings.
     ///
-    /// IMPORTANT: the body contains ONLY personality / character / voice
-    /// guidance. It must NOT contain the "You are <name>, …" identity
-    /// sentence — that boilerplate is owned by `SystemPromptBuilder` and
-    /// stitched in around the body at prompt-build time. Mixing identity
-    /// boilerplate into the body would:
-    ///   (a) expose internal prompt structure to users in the Settings
-    ///       Personality editor, and
-    ///   (b) double-up "You are X" lines whenever the template-rendered
-    ///       prompt also produces one.
-    ///
-    /// Defaults intentionally ship with NO personality body so the
-    /// agent runs with vanilla behaviour out of the box and users decide
-    /// what voice / tone to add themselves. Only the frontmatter (name /
-    /// style / lang) is seeded.
+    /// Leaves `name`, `style`, and the Markdown body empty on disk so the
+    /// Settings UI displays grey placeholders and `SystemPromptBuilder`
+    /// automatically activates the built-in Amadeus · Makise Kurisu persona
+    /// until the user writes their own customization.
     static let defaultContent: String = """
+    ---
+    name: ""
+    style: ""
+    lang: "zh"
+    ---
+
+    """
+
+    /// Legacy uncustomized seed from pre-Amadeus installs. Used to migrate
+    /// untouched on-disk files on load and to keep the iCloud seed-rejection
+    /// guard working against older peers.
+    static let legacyMinisDefaultContent: String = """
     ---
     name: "Minis"
     style: ""
@@ -878,6 +945,14 @@ enum SoulStore {
     ---
 
     """
+
+    /// True when `markdown` matches either the current or legacy untouched
+    /// default seed (ignoring trailing whitespace/newlines).
+    static func isDefaultSeedMarkdown(_ markdown: String) -> Bool {
+        let normalized = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized == defaultContent.trimmingCharacters(in: .whitespacesAndNewlines)
+            || normalized == legacyMinisDefaultContent.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// Create SOUL.md with default content if it does not already exist.
     /// Safe to call on every launch — never overwrites existing content.
@@ -894,13 +969,19 @@ enum SoulStore {
     }
 
     /// Read + parse the current SOUL.md. Returns nil when the file does
-    /// not exist or is unreadable. An empty file parses to default-meta +
-    /// empty body, which callers may want to treat as missing.
+    /// not exist or is unreadable. An untouched legacy Minis seed is
+    /// normalized to the uncustomized Amadeus default so existing installs
+    /// get the grey placeholder and built-in persona while preserving any
+    /// user-customized SOUL.md untouched.
     static func load() -> SoulFile? {
         let url = fileURL
         guard FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url),
               let str = String(data: data, encoding: .utf8) else { return nil }
+        if str.trimmingCharacters(in: .whitespacesAndNewlines)
+            == legacyMinisDefaultContent.trimmingCharacters(in: .whitespacesAndNewlines) {
+            return SoulFile(metadata: .default, body: "")
+        }
         var file = SoulMDParser.parse(str)
         // [T-soul-icon-sidecar] Frontmatter may name the PNG sidecar; every
         // consumer expects `icon` to be a data URI (or an emoji), so resolve
@@ -988,9 +1069,9 @@ enum SoulStore {
         // [T-soul-icon-sidecar] `defaultContent` has no icon line, so a local
         // file that differs ONLY by its sidecar reference must still count as
         // customized here. Comparing the wire form keeps that true.
-        if markdown == defaultContent,
+        if isDefaultSeedMarkdown(markdown),
            let localFile = load(),
-           serializedForWire(localFile) != defaultContent {
+           !isDefaultSeedMarkdown(serializedForWire(localFile)) {
             return
         }
         try? fm.createDirectory(at: url.deletingLastPathComponent(),
@@ -1066,13 +1147,21 @@ enum SystemPromptBuilder {
     /// empty, matching pre-SOUL behavior.
     static func identitySection() -> String {
         let file = SoulStore.load()
+        let customBody = (file?.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let usingDefaultBody = customBody.isEmpty
+        let effectiveBody = usingDefaultBody ? SoulStore.defaultPersonalityBody : customBody
+
         let name: String = {
-            let n = (file?.metadata.name ?? SoulMetadata.default.name)
+            let n = (file?.metadata.name ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            return n.isEmpty ? "Minis" : n
+            if !n.isEmpty { return n }
+            return usingDefaultBody ? SoulStore.defaultPromptName : SoulStore.defaultDisplayName
         }()
-        let style: String = (file?.metadata.style ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let style: String = {
+            let s = (file?.metadata.style ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return s.isEmpty ? SoulStore.defaultStyle : s
+        }()
 
         let identity = identityTemplate.replacingOccurrences(of: "{name}", with: name)
         let identityTrimmed = identity.trimmingCharacters(in: .whitespaces)
@@ -1104,11 +1193,7 @@ enum SystemPromptBuilder {
             return "\n\nResponse style (from SOUL.md `style` — apply to every reply unless the user explicitly asks otherwise; if it prescribes a reply language, it overrides the default match-the-user's-language rule):\n\(s)"
         }
 
-        guard let body = file?.body else {
-            return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
-        }
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !effectiveBody.isEmpty else {
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
         }
 
@@ -1122,13 +1207,13 @@ enum SystemPromptBuilder {
         // over-limit; this branch only triggers for an on-disk file that
         // was written before this rule existed (or via shell / another
         // device).
-        let check = SoulStore.isOverLimit(trimmed)
+        let check = SoulStore.isOverLimit(effectiveBody)
         guard !check.isOverLimit else {
             Self.logger.warning("[Soul] personality body is over the language-aware limit (\(check)) — falling back to identity-only system prompt.")
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
         }
 
-        let personality = scrubInjections(trimmed)
+        let personality = scrubInjections(effectiveBody)
 
         // Strip the trailing space we'd otherwise leave hanging at the
         // end of the first paragraph when a personality block follows.
@@ -1167,18 +1252,16 @@ enum SystemPromptBuilder {
 
 // MARK: - Reusable SwiftUI text view
 
-/// Renders the current SOUL.md `name` (falling back to "Minis") and
+/// Renders the current SOUL.md `name` (falling back to "Amadeus") and
 /// auto-refreshes whenever SoulStore posts `.soulMdChanged`. Use this in
-/// any place that previously hard-coded "Minis" as a label.
+/// any place that previously hard-coded the assistant name as a label.
 @MainActor
 struct AssistantSoulName: View {
-    @State private var name: String = SoulStore.cachedMetadata.name.isEmpty
-        ? "Minis" : SoulStore.cachedMetadata.name
+    @State private var name: String = SoulStore.cachedMetadata.displayName
     var body: some View {
         Text(name)
             .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
-                let n = SoulStore.cachedMetadata.name
-                name = n.isEmpty ? "Minis" : n
+                name = SoulStore.cachedMetadata.displayName
             }
     }
 }

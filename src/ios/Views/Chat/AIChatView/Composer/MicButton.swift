@@ -39,25 +39,23 @@ struct MicButton: View {
     /// Press feedback for the custom-gesture button.
     @State private var micPressed = false
 
-    private static let diameter: CGFloat = 34
+    private static let hitWidth: CGFloat = 28
+    private static let hitHeight: CGFloat = 32
 
     var body: some View {
         // NOT a Button: SwiftUI's Button has a generous system touch-slop / touch-
         // up tolerance that fires when the finger lifts slightly outside, or moves
         // a little during a scroll/drag — which made this toggle very easy to
         // mis-tap. We use a DragGesture(minimumDistance: 0) and only activate when
-        // BOTH the press and release land inside the circle AND movement is tiny.
+        // BOTH the press and release land inside the hit area AND movement is tiny.
         // In voice mode: a keyboard glyph = switch back to text input. The keyboard
         // glyph is wider than the mic, so render it ~4pt smaller for parity.
         Image(systemName: isVoiceActive ? "keyboard" : "mic")
             .font(.system(size: isVoiceActive ? 15 : 18, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
-            .frame(width: Self.diameter, height: Self.diameter)
-            .background(ChatColors.inputIconBg)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .frame(width: Self.hitWidth, height: Self.hitHeight)
             .scaleEffect(micPressed ? 0.9 : 1.0)
-            .contentShape(Circle())
+            .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -79,10 +77,8 @@ struct MicButton: View {
                 : Text("Voice input", comment: "Mic button opens voice panel"))
     }
 
-    /// Whether a point (in the button's local space) is within the visible circle.
+    /// Whether a point (in the button's local space) is within the button's hit area.
     private static func isInside(_ p: CGPoint) -> Bool {
-        let r = diameter / 2
-        let dx = p.x - r, dy = p.y - r
-        return (dx * dx + dy * dy) <= r * r
+        p.x >= 0 && p.x <= hitWidth && p.y >= 0 && p.y <= hitHeight
     }
 }

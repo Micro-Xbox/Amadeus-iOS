@@ -2111,6 +2111,12 @@ static int nfc_handler(int argc, char **argv,
     BOOL quiet = noff_has_flag(argc, argv, "-q") || noff_has_flag(argc, argv, "--quiet");
 
     NSString *subcmd = noff_get_subcommand(argc, argv);
+    if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"MinisLocalOnly"] boolValue]) {
+        noff_emit_json(stdout_fd,
+            noff_json_error(TOOL_NAME, subcmd ?: @"unknown", NOFF_ERR_NOT_AVAILABLE,
+                @"NFC is disabled in this local build."), compact, quiet);
+        return NOFF_EXIT_NOT_AVAILABLE;
+    }
     if (!subcmd) {
         noff_emit_help(stderr_fd, HELP_TEXT);
         noff_emit_json(stdout_fd,

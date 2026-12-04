@@ -244,8 +244,8 @@ do {
     if pers.isEmpty || vm.isEmpty { print("  ⏭  sources not readable") } else {
         check("threshold is 100k", pers.contains("static let kPersonaReminderContextTokens = 100_000"))
         check("re-arm is 100k", pers.contains("static let kPersonaReminderRearmTokens = 100_000"))
-        check("marker string is stable", pers.contains("static let kPersonaReminderMarker = \"[Minis runtime reminder]\""))
-        check("reminder is a system-reminder with the label inside", pers.contains("\"<system-reminder>\\(Self.kPersonaReminderMarker) This note was added by the Minis app itself"))
+        check("marker string is stable", pers.contains("static let kPersonaReminderMarker = \"[Amadeus runtime reminder]\""))
+        check("reminder is a system-reminder with the label inside", pers.contains("\"<system-reminder>\\(Self.kPersonaReminderMarker) This note was added by the Amadeus app itself"))
         check("append, not rewrite", pers.contains("func appendPersonaReminderToHistory(contextTokens: Int)") && pers.contains("agentHistory.append(msg)"))
         check("the rewrite-the-last-message helper is gone", !pers.contains("func historyWithPersonaReminder(") && !vm.contains("historyWithPersonaReminder("))
         check("the loop gates on personaReminderIsDue with the API-reported count", vm.contains("if personaReminderIsDue(contextTokens: turnUsage.latestContextTokens) {"))

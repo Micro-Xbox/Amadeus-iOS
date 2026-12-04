@@ -124,6 +124,11 @@ extension AIChatView {
                 #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         vm.forceScrollToBottom.send()
+        if isLive2DBackgroundActive && !isAmadeusLowerMaskRevealed {
+            withAnimation(.easeOut(duration: AmadeusStageLayoutConfig.firstSendMaskEaseOutDuration)) {
+                isAmadeusLowerMaskRevealed = true
+            }
+        }
         if speechManager.state == .recording {
             speechManager.stopRecording()
         }
@@ -158,6 +163,11 @@ extension AIChatView {
         }
         // User actively sending — force scroll-to-bottom so the response scrolls into view
         vm.forceScrollToBottom.send()
+        if isLive2DBackgroundActive && !isAmadeusLowerMaskRevealed {
+            withAnimation(.easeOut(duration: AmadeusStageLayoutConfig.firstSendMaskEaseOutDuration)) {
+                isAmadeusLowerMaskRevealed = true
+            }
+        }
         // Stop recording and clear recognized text so it doesn't linger after send
         if speechManager.state == .recording {
             speechManager.stopRecording()

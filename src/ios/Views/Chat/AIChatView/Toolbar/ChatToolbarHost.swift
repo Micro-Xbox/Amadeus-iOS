@@ -213,15 +213,28 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             NavbarEvalStats.logger.info("[NavbarEval] toolbarHostEval=\(NavbarEvalStats.titleEval) (toolbarPass=\(NavbarEvalStats.toolbarPass))")
         }()
         #endif
-        Color.clear
-            .frame(width: 0, height: 0)
-            .allowsHitTesting(false)
-            .toolbar {
-                ToolbarItem(placement: .principal) { title() }
-                if showsTrailing {
+        // [T-ios-navbar-ghost-trailing] Keep the principal-only toolbar in its
+        // own branch so SwiftUI's ToolbarContentBuilder never compiles an
+        // optional `.topBarTrailing` slot when `ChatNavMenuBarItemInstaller`
+        // owns the "..." item on iOS 26+ (which otherwise could bridge an
+        // invisible placeholder UIBarButtonItem beside "..." and push the
+        // principal title ~27pt to the left of center).
+        if showsTrailing {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .toolbar {
+                    ToolbarItem(placement: .principal) { title() }
                     ToolbarItem(placement: .topBarTrailing) { trailing() }
                 }
-            }
+        } else {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .toolbar {
+                    ToolbarItem(placement: .principal) { title() }
+                }
+        }
     }
 }
 
@@ -846,16 +859,34 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
     }
 
     final class Coordinator {
+        /// [T-ios-navbar-menu-duplicate] Marks every "..." item this installer
+        /// creates, so an item left behind by a superseded coordinator (a
+        /// zombie from a rebuilt subtree) is recognisable and removed instead
+        /// of sitting next to the live one as a second "..." in the same glass
+        /// capsule. ASCII "MNMU".
+        static let barItemTag = 0x4D4E_4D55
+
+        /// [T-ios-navbar-menu-duplicate] The ONE coordinator allowed to own the
+        /// "..." slot of each navigation item: the most recently attached one.
+        /// Weak on both sides, so neither the item nor a dead coordinator is
+        /// kept alive. A superseded coordinator yields (removes its own item)
+        /// instead of fighting the owner, which would otherwise ping-pong
+        /// through the KVO observer.
+        static let ownerByNavItem = NSMapTable<UINavigationItem, Coordinator>.weakToWeakObjects()
+
         let inner: ChatTrailingMenuButton.Coordinator
         let item: UIBarButtonItem
         weak var navItem: UINavigationItem?
+        weak var navigationBar: UINavigationBar?
         var observation: NSKeyValueObservation?
+        var trailingGroupsObservation: NSKeyValueObservation?
         var reinstalls = 0
 
         init(menu: ChatTrailingMenuButton) {
             inner = ChatTrailingMenuButton.Coordinator(parent: menu)
             let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
             item = UIBarButtonItem(image: UIImage(systemName: "ellipsis", withConfiguration: cfg), menu: nil)
+            item.tag = Self.barItemTag
             // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
             // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.
             item.tintColor = UIColor(ChatColors.primaryText)
@@ -890,12 +921,29 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
                 return
             }
             let target = vc.navigationItem
+            navigationBar = vc.navigationController?.navigationBar
             if navItem !== target {
                 detach(reason: "host changed")
                 navItem = target
+                navigationBar = vc.navigationController?.navigationBar
+                Self.ownerByNavItem.setObject(self, forKey: target)
                 // Fires for SwiftUI's own setRightBarButtonItems: calls too.
-                observation = target.observe(\.rightBarButtonItems, options: [.new]) { [weak self] _, _ in
-                    DispatchQueue.main.async { self?.ensureInstalled(reason: "kvo") }
+                // [T-ios-navbar-menu-duplicate] The queued check is pinned to
+                // THIS navigation item: once this coordinator detached (or
+                // moved), a late hop must not touch the bar.
+                observation = target.observe(\.rightBarButtonItems, options: [.new]) { [weak self, weak target] _, _ in
+                    DispatchQueue.main.async {
+                        guard let self, let target, self.navItem === target else { return }
+                        self.ensureInstalled(reason: "kvo")
+                    }
+                }
+                if #available(iOS 16.0, *) {
+                    trailingGroupsObservation = target.observe(\.trailingItemGroups, options: [.new]) { [weak self, weak target] _, _ in
+                        DispatchQueue.main.async {
+                            guard let self, let target, self.navItem === target else { return }
+                            self.ensureInstalled(reason: "kvo-groups")
+                        }
+                    }
                 }
                 ChatNavMenuBarItem.logger.info("[NavMenu] attach host=\(type(of: vc))")
             }
@@ -905,19 +953,55 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         func ensureInstalled(reason: String) {
             guard let navItem else { return }
             let items = navItem.rightBarButtonItems ?? []
-            if items.contains(where: { $0 === item }) { return }
-            navItem.rightBarButtonItems = [item] + items
+            // [T-ios-navbar-menu-duplicate] A superseded coordinator yields:
+            // it takes its own item out and never re-adds it.
+            if let owner = Self.ownerByNavItem.object(forKey: navItem), owner !== self {
+                if items.contains(where: { $0 === item }) {
+                    navItem.rightBarButtonItems = items.filter { $0 !== item }
+                    ChatNavMenuBarItem.logger.info("[NavMenu] yield reason=\(reason) (superseded installer)")
+                }
+                return
+            }
+            // [T-ios-navbar-ghost-trailing] AIChatView has NO other trailing
+            // bar button items when ChatNavMenuBarItemInstaller is active.
+            // Any extra entry in `rightBarButtonItems` (whether a tagged zombie
+            // from an earlier installer or an untagged empty/hidden SwiftUI
+            // toolbar-bridge placeholder on iOS 26) reserves ~54pt on the
+            // trailing edge and pushes the principal titleView ~27pt to the
+            // left of screen center. Enforce `[item]` as the sole trailing item
+            // and clear any stray SwiftUI `trailingItemGroups`, then force the
+            // navigation bar to re-layout so the principal title re-centers.
+            var clearedTrailingGroups = false
+            if #available(iOS 16.0, *), !navItem.trailingItemGroups.isEmpty {
+                navItem.trailingItemGroups = []
+                clearedTrailingGroups = true
+            }
+            let hasOnlyMine = items.count == 1 && items[0] === item
+            if hasOnlyMine && !clearedTrailingGroups { return }
+            let hadMine = items.contains(where: { $0 === item })
+            let prunedCount = items.filter { $0 !== item }.count
+            navItem.rightBarButtonItems = [item]
+            navigationBar?.setNeedsLayout()
+            if prunedCount > 0 || clearedTrailingGroups {
+                ChatNavMenuBarItem.logger.info("[NavMenu] pruned \(prunedCount) extra trailing item(s) clearedGroups=\(clearedTrailingGroups) reason=\(reason)")
+            }
+            guard !hadMine else { return }
             if reason != "attach" { reinstalls += 1 }
-            ChatNavMenuBarItem.logger.info("[NavMenu] reinstall reason=\(reason) others=\(items.count) total=\(reinstalls)")
+            ChatNavMenuBarItem.logger.info("[NavMenu] reinstall reason=\(reason) pruned=\(prunedCount) total=\(reinstalls)")
         }
 
         func detach(reason: String) {
             observation = nil
+            trailingGroupsObservation = nil
             guard let navItem else { return }
             if let items = navItem.rightBarButtonItems, items.contains(where: { $0 === item }) {
                 navItem.rightBarButtonItems = items.filter { $0 !== item }
             }
+            if Self.ownerByNavItem.object(forKey: navItem) === self {
+                Self.ownerByNavItem.removeObject(forKey: navItem)
+            }
             self.navItem = nil
+            self.navigationBar = nil
             ChatNavMenuBarItem.logger.info("[NavMenu] detach reason=\(reason)")
         }
     }
@@ -946,7 +1030,14 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             ChatNavMenuBarItem.logger.info("[NavMenu] menu rebuilt (displayed state changed)")
         }
         // The toolbar bridge pushes during this same update; check once it has.
-        DispatchQueue.main.async { [weak coordinator] in coordinator?.ensureInstalled(reason: "update") }
+        // [T-ios-navbar-menu-duplicate] Pinned to the navigation item the
+        // coordinator holds NOW: a coordinator detached before the hop runs
+        // (dismantled / superseded) can never reinstall a zombie item.
+        let pinnedNavItem = coordinator.navItem
+        DispatchQueue.main.async { [weak coordinator, weak pinnedNavItem] in
+            guard let coordinator, let pinnedNavItem, coordinator.navItem === pinnedNavItem else { return }
+            coordinator.ensureInstalled(reason: "update")
+        }
     }
 
     static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {

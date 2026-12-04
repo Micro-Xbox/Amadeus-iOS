@@ -58,7 +58,7 @@ struct BridgedAssistantHeaderV3: View {
                 ),
                 cornerRadius: 5
             )
-            Text(soulMeta.name.isEmpty ? "Minis" : soulMeta.name)
+            Text(soulMeta.name.isEmpty ? "Amadeus" : soulMeta.name)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(ChatColors.primaryText)
         }

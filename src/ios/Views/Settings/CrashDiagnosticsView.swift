@@ -107,7 +107,7 @@ enum CrashDiagnostics {
             sources.append(.init(kind: .log, path: "logs/\(log.name)") { CrashDiagnosticsExport.tail(of: log.url) })
         }
         let info = Bundle.main.infoDictionary
-        let header = "Minis crash diagnostics\nApp \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+        let header = "Amadeus crash diagnostics\nApp \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
             + "\nSystem \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)\nExported \(stamp)"
         try CrashDiagnosticsExport.writeBundle(sources, into: folder, header: header)
         let zip = base.appendingPathComponent("\(folder.lastPathComponent).zip")

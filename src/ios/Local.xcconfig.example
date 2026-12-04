@@ -1,0 +1,13 @@
+// Local personal signing & identifier overrides (gitignored).
+//
+// Usage:
+//   cp src/ios/Local.xcconfig.example src/ios/Local.xcconfig
+//
+// Then fill in your Apple Developer Team ID and a unique reverse-DNS Bundle ID.
+// All extension bundle IDs, App Group IDs, entitlements, and File Provider domain
+// identifiers derive automatically from APP_BUNDLE_ID unless overridden explicitly.
+
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+APP_BUNDLE_ID = com.example.amadeus.local
+APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+FILE_PROVIDER_DOMAIN_ID = $(APP_BUNDLE_ID).files

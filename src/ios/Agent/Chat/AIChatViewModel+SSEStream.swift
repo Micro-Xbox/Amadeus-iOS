@@ -3,6 +3,11 @@ import UIKit
 
 private let logger = AppLogger(category: "AIChatVM")
 
+@MainActor
+private final class CurtainTextFlushTarget {
+    var blockId: UUID?
+}
+
 // MARK: - Stream Stall Timeout
 //
 // [T-ios-stream-stall-no-retry] The stall watchdog used to throw a PRIVATE
@@ -353,6 +358,7 @@ extension AIChatViewModel {
     ) async throws -> StreamResult {
         var result = StreamResult()
         var currentTextBlockIdx: Int? = nil
+        var curtainTarget: CurtainTextFlushTarget? = nil
         var currentThinkingBlockIdx: Int? = nil
         let speakEnabled = await MainActor.run { self.speakEnabled }
         await MainActor.run { VoiceLog.log("stream start: speakEnabled snapshot=\(self.speakEnabled)") }
@@ -498,12 +504,26 @@ extension AIChatViewModel {
 
             switch event {
             case .contentBlockStart(let start):
-                // Model started producing output — clear the "thinking" indicator
-                await MainActor.run {
-                    guard msgIdx < messages.count else { return }
-                    if messages[msgIdx].isAwaitingModelResponse {
+                let isSilentToolStart: Bool = {
+                    if case .toolUse(_, let name) = start {
+                        return name == AmadeusPerformTool.name
+                    }
+                    return false
+                }()
+                let holdingCurtainForText: Bool = await MainActor.run {
+                    guard msgIdx < messages.count else { return false }
+                    let holdingText: Bool
+                    if case .text = start, self.turnCurtainBarrier?.isHoldingText == true {
+                        holdingText = true
+                    } else {
+                        holdingText = false
+                    }
+                    // Keep typing indicator alive while TurnCurtainBarrier holds text
+                    // or while an invisible `amadeus_perform` block is streaming.
+                    if !holdingText && !isSilentToolStart && messages[msgIdx].isAwaitingModelResponse {
                         messages[msgIdx].isAwaitingModelResponse = false
                     }
+                    return holdingText
                 }
                 switch start {
                 case .text:
@@ -518,21 +538,25 @@ extension AIChatViewModel {
                         result.thinkingText = ""
                     }
                     if currentTextBlockIdx == nil {
-                        let idx = await MainActor.run {
-                            guard msgIdx < messages.count else { return -1 }
-                            let blockCount = messages[msgIdx].blocks.count
-                            let prevBlockKind: String = blockCount > 0 ? "\(messages[msgIdx].blocks[blockCount - 1].kind)" : "none"
-                            messages[msgIdx].blocks.append(
-                                AssistantBlock(kind: .text, content: "")
-                            )
-                            logger.info("[TextDrift] New empty text block appended at idx=\(blockCount) prevBlockKind=\(prevBlockKind) totalBlocks=\(blockCount + 1)")
-                            if let sid = self.sessionId {
-                                SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming")
+                        if holdingCurtainForText {
+                            curtainTarget = await MainActor.run { CurtainTextFlushTarget() }
+                        } else {
+                            let idx = await MainActor.run {
+                                guard msgIdx < messages.count else { return -1 }
+                                let blockCount = messages[msgIdx].blocks.count
+                                let prevBlockKind: String = blockCount > 0 ? "\(messages[msgIdx].blocks[blockCount - 1].kind)" : "none"
+                                messages[msgIdx].blocks.append(
+                                    AssistantBlock(kind: .text, content: "")
+                                )
+                                logger.info("[TextDrift] New empty text block appended at idx=\(blockCount) prevBlockKind=\(prevBlockKind) totalBlocks=\(blockCount + 1)")
+                                if let sid = self.sessionId {
+                                    SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming")
+                                }
+                                return messages[msgIdx].blocks.count - 1
                             }
-                            return messages[msgIdx].blocks.count - 1
+                            guard idx >= 0 else { continue }
+                            currentTextBlockIdx = idx
                         }
-                        guard idx >= 0 else { continue }
-                        currentTextBlockIdx = idx
                     }
                 case .toolUse(let rawTuId, let name):
                     // [T-dedupe-toolcallid] Rewrite duplicate id ASAP — the
@@ -563,9 +587,11 @@ extension AIChatViewModel {
                     case "file_edit": .fileEditTool(path: "")
                     case "browser_use": .browserTool(action: "")
                     case "read_image": .readImageTool(path: "")
+                    case RAGTool.name: .ragTool
                     case "memory_write", "memory_get": .memoryTool(action: name)
                     case SubAgentDefinition.toolName: .delegateTool(title: "")
                     case UserAskTool.name: .userAskTool  // [T-user-ask]
+                    case AmadeusPerformTool.name: .amadeusPerformTool
                     default: .shellTool(command: name)
                     }
                     if name == "file_write" || name == "file_edit" {
@@ -623,19 +649,85 @@ extension AIChatViewModel {
                         let toolBlock = AssistantBlock(kind: blockKind, content: "", toolStatus: .streaming(bytes: 0), toolUseId: tuId)
                         toolBlock.toolStartTime = Date()
                         messages[msgIdx].blocks.append(toolBlock)
-                        #if DEBUG
-                        logger.debug("[TOOL:CREATED] \(name) id:\(tuId.prefix(20)) displayText=\"\(toolBlock.toolSummary ?? toolBlock.toolDescription)\" content=\"\"")
-                        #endif
-                        logger.info("[ToolLifecycle] RECEIVED toolId=\(tuId.prefix(20)) tool=\(name) sid=\(self.sessionId?.prefix(8) ?? "nil") appState=\(UIApplication.shared.applicationState == .active ? "fg" : "bg") suspended=\(self.streamingUIUpdatesSuspended) isProcessing=\(self.isProcessing)")
-                        // [T-ios-stream-publish-transition-gap]
-                        publishUnlessTransitioning()
-                        scrollToBottomSignal.send()
+                        if name != AmadeusPerformTool.name {
+                            #if DEBUG
+                            logger.debug("[TOOL:CREATED] \(name) id:\(tuId.prefix(20)) displayText=\"\(toolBlock.toolSummary ?? toolBlock.toolDescription)\" content=\"\"")
+                            #endif
+                            logger.info("[ToolLifecycle] RECEIVED toolId=\(tuId.prefix(20)) tool=\(name) sid=\(self.sessionId?.prefix(8) ?? "nil") appState=\(UIApplication.shared.applicationState == .active ? "fg" : "bg") suspended=\(self.streamingUIUpdatesSuspended) isProcessing=\(self.isProcessing)")
+                            // [T-ios-stream-publish-transition-gap]
+                            publishUnlessTransitioning()
+                            scrollToBottomSignal.send()
+                        }
                     }
                     currentStreamingToolId = tuId
                 }
 
             case .textDelta(let text):
-                if let blockIdx = currentTextBlockIdx {
+                var heldByCurtain = false
+                if currentTextBlockIdx == nil, let target = curtainTarget {
+                    enum CurtainStep {
+                        case held
+                        case flushed(blockIdx: Int)
+                    }
+                    let step: CurtainStep? = await MainActor.run { () -> CurtainStep? in
+                        guard msgIdx < self.messages.count else { return nil }
+                        if let barrier = self.turnCurtainBarrier, barrier.isHoldingText {
+                            barrier.submitTextDelta(text) { [weak self] flushedText in
+                                guard let self, msgIdx < self.messages.count else { return }
+                                if self.messages[msgIdx].isAwaitingModelResponse {
+                                    self.messages[msgIdx].isAwaitingModelResponse = false
+                                }
+                                let bIdx: Int
+                                if let bid = target.blockId,
+                                   let existing = self.messages[msgIdx].blocks.firstIndex(where: { $0.id == bid }) {
+                                    bIdx = existing
+                                } else {
+                                    let blk = AssistantBlock(kind: .text, content: "")
+                                    target.blockId = blk.id
+                                    self.messages[msgIdx].blocks.append(blk)
+                                    bIdx = self.messages[msgIdx].blocks.count - 1
+                                }
+                                let prepared = prepareMarkdownForRender(flushedText)
+                                self.setStreamingTextBlockContent(
+                                    msgIdx: msgIdx,
+                                    blockIdx: bIdx,
+                                    text: flushedText,
+                                    parsedMarkdown: MarkdownContent(prepared),
+                                    cacheAttributedString: false,
+                                    requestScroll: true
+                                )
+                            }
+                            if let bid = target.blockId,
+                               let existing = self.messages[msgIdx].blocks.firstIndex(where: { $0.id == bid }) {
+                                return .flushed(blockIdx: existing)
+                            }
+                            return .held
+                        } else {
+                            if self.messages[msgIdx].isAwaitingModelResponse {
+                                self.messages[msgIdx].isAwaitingModelResponse = false
+                            }
+                            if let bid = target.blockId,
+                               let existing = self.messages[msgIdx].blocks.firstIndex(where: { $0.id == bid }) {
+                                return .flushed(blockIdx: existing)
+                            }
+                            let blk = AssistantBlock(kind: .text, content: "")
+                            target.blockId = blk.id
+                            self.messages[msgIdx].blocks.append(blk)
+                            return .flushed(blockIdx: self.messages[msgIdx].blocks.count - 1)
+                        }
+                    }
+                    switch step {
+                    case .held:
+                        result.assistantText += text
+                        heldByCurtain = true
+                    case .flushed(let resolvedIdx):
+                        currentTextBlockIdx = resolvedIdx
+                        curtainTarget = nil
+                    case nil:
+                        break
+                    }
+                }
+                if !heldByCurtain, let blockIdx = currentTextBlockIdx {
                     result.assistantText += text
 
                     // Streaming TTS: speak completed sentences as they arrive. Don't
@@ -643,7 +735,7 @@ extension AIChatViewModel {
                     // so toggling read-replies ON mid-reply takes effect this turn.
                     // `speakQueued` itself re-checks `canSpeakNow`, so when off this
                     // just advances the spoken offset cheaply.
-                    let liveSpeak = await MainActor.run { self.speakEnabled }
+                    let liveSpeak = await MainActor.run { self.speakEnabled && !self.isAmadeusSpeechControllingTurn }
                     if liveSpeak {
                         // On the FIRST textDelta of this TURN, clear THIS session's
                         // previous reply from the TTS queue so the new content takes
@@ -747,6 +839,9 @@ extension AIChatViewModel {
                         ring.removeFirst(ring.count - toolInputChunkRingMax)
                     }
                     toolInputChunkRings[toolId] = ring
+                }
+                if name == AmadeusPerformTool.name {
+                    continue
                 }
                 // CPU-hot path: this fires for every input_json_delta SSE chunk
                 // (Anthropic eager_input_streaming = ~150–200/sec for large tool
@@ -857,16 +952,20 @@ extension AIChatViewModel {
                 // below finds the renamed block (the FIRST tool keeps
                 // the raw id; subsequent collisions get -2 / -3 / ...).
                 let id = dedupeToolCompleteId(rawId)
-                let content = makeToolPreview(name: name, args: args)
+                let isSilentAmadeusTool = (name == AmadeusPerformTool.name)
+                let content = isSilentAmadeusTool ? "" : makeToolPreview(name: name, args: args)
                 let assistantText = result.assistantText
                 let textIdx = currentTextBlockIdx
+                let amadeusControlling = await MainActor.run { self.isAmadeusSpeechControllingTurn }
 
                 // Force-flush any dynamically-buffered (extracted but un-sent) TTS
                 // text before the tool announcement, so it isn't lost / reordered.
                 if !result.pendingSpeakBuffer.isEmpty {
                     let buf = result.pendingSpeakBuffer
                     result.pendingSpeakBuffer = ""
-                    _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+                    if !isSilentAmadeusTool && !amadeusControlling {
+                        _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+                    }
                 }
 
                 // Flush any unspoken text before announcing the tool
@@ -941,30 +1040,33 @@ extension AIChatViewModel {
                        let argsStr = String(data: argsData, encoding: .utf8) {
                         messages[msgIdx].blocks[blockIdx].toolInputArgs = argsStr
                     }
-                    if let desc = args["tool_title"] as? String {
+                    if name == RAGTool.name {
+                        messages[msgIdx].blocks[blockIdx].toolSummary = RAGTool.title
+                    } else if !isSilentAmadeusTool, let desc = args["tool_title"] as? String {
                         messages[msgIdx].blocks[blockIdx].toolSummary = desc
                     }
-                    if let sid = self.sessionId {
+                    if !isSilentAmadeusTool, let sid = self.sessionId {
                         let blk = messages[msgIdx].blocks[blockIdx]
                         let snippet = blk.toolSummary ?? blk.toolDescription
                         SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: name, toolStatus: snippet)
                         logger.info("[ToolLifecycle] RENDERED_STATUSBAR toolId=\(id.prefix(20)) tool=\(name) sid=\(sid.prefix(8)) appState=\(UIApplication.shared.applicationState == .active ? "fg" : "bg") suspended=\(self.streamingUIUpdatesSuspended) isProcessing=\(self.isProcessing)")
                     }
-                    let speakDesc: String
-                    do {
-                        let blk = messages[msgIdx].blocks[blockIdx]
-                        speakDesc = blk.toolSummary ?? blk.toolDescription
+                    if !isSilentAmadeusTool {
                         #if DEBUG
+                        let blk = messages[msgIdx].blocks[blockIdx]
+                        let speakDesc = blk.toolSummary ?? blk.toolDescription
                         logger.debug("[TOOL:RUNNING] \(name) id:\(id.prefix(8)) displayText=\"\(speakDesc)\" content=\"\(blk.content.prefix(120))\"")
                         #endif
+                        if !amadeusControlling {
+                            if !remainingTextForTool.isEmpty { self.speakQueued(remainingTextForTool) }
+                            // Read a spoken announcement for the tool — e.g. "正在执行脚本:…"
+                            // — instead of the terse on-screen preview, so listeners get a
+                            // natural cue about what's running. Queued (ordered) so it
+                            // follows any preceding text and precedes the next text.
+                            self.speakQueued(Self.makeToolSpeech(name: name, args: args, title: messages[msgIdx].blocks[blockIdx].toolSummary))
+                        }
+                        scrollToBottomSignal.send()
                     }
-                    if !remainingTextForTool.isEmpty { self.speakQueued(remainingTextForTool) }
-                    // Read a spoken announcement for the tool — e.g. "正在执行脚本:…"
-                    // — instead of the terse on-screen preview, so listeners get a
-                    // natural cue about what's running. Queued (ordered) so it
-                    // follows any preceding text and precedes the next text.
-                    self.speakQueued(Self.makeToolSpeech(name: name, args: args, title: messages[msgIdx].blocks[blockIdx].toolSummary))
-                    scrollToBottomSignal.send()
 
                     // Flush the fresh snapshot + its freshly-parsed markdown
                     // (computed above off the main thread). Don't fall back
@@ -1001,6 +1103,7 @@ extension AIChatViewModel {
 
                 // Reset text block tracking for potential next text block after tool use
                 currentTextBlockIdx = nil
+                curtainTarget = nil
                 result.assistantText = ""
                 result.spokenTextOffset = 0
 
@@ -1169,7 +1272,58 @@ extension AIChatViewModel {
         if !result.pendingSpeakBuffer.isEmpty {
             let buf = result.pendingSpeakBuffer
             result.pendingSpeakBuffer = ""
-            _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+            let amadeusControlling = await MainActor.run { self.isAmadeusSpeechControllingTurn }
+            if !amadeusControlling {
+                _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+            }
+        }
+        // Hold stream completion until TurnCurtainBarrier opens (Chunk 0 audio
+        // ready or 4.5s timeout), keeping short replies synchronized cleanly.
+        let pendingBarrier = await MainActor.run { () -> TurnCurtainBarrier? in
+            guard let barrier = self.turnCurtainBarrier, barrier.isHoldingText else { return nil }
+            return barrier
+        }
+        if let pendingBarrier {
+            await pendingBarrier.waitUntilSettled()
+        }
+        if let target = curtainTarget {
+            let finalText = result.assistantText
+            let finalParsed = finalText.isEmpty ? nil : MarkdownContent(prepareMarkdownForRender(finalText))
+            let postIdx: Int? = await MainActor.run { () -> Int? in
+                guard msgIdx < self.messages.count else { return nil }
+                if self.messages[msgIdx].isAwaitingModelResponse {
+                    self.messages[msgIdx].isAwaitingModelResponse = false
+                }
+                guard let finalParsed, !finalText.isEmpty else {
+                    if let bid = target.blockId {
+                        return self.messages[msgIdx].blocks.firstIndex(where: { $0.id == bid })
+                    }
+                    return nil
+                }
+                let blockIdx: Int
+                if let bid = target.blockId,
+                   let existing = self.messages[msgIdx].blocks.firstIndex(where: { $0.id == bid }) {
+                    blockIdx = existing
+                } else {
+                    let blk = AssistantBlock(kind: .text, content: "")
+                    target.blockId = blk.id
+                    self.messages[msgIdx].blocks.append(blk)
+                    blockIdx = self.messages[msgIdx].blocks.count - 1
+                }
+                self.setStreamingTextBlockContent(
+                    msgIdx: msgIdx,
+                    blockIdx: blockIdx,
+                    text: finalText,
+                    parsedMarkdown: finalParsed,
+                    cacheAttributedString: true,
+                    requestScroll: false
+                )
+                return blockIdx
+            }
+            if let postIdx {
+                currentTextBlockIdx = postIdx
+            }
+            curtainTarget = nil
         }
         return result
     }
@@ -1193,6 +1347,8 @@ extension AIChatViewModel {
         let detail = clip(title, 40)
 
         switch name {
+        case RAGTool.name:
+            return zh ? "正在检索原作记忆" : "Searching VN memories"
         case "shell_execute":
             let d = detail ?? clip(args["command"] as? String, 40) ?? ""
             return zh ? "正在执行脚本:\(d)" : "Executing script: \(d)"
@@ -1218,6 +1374,7 @@ extension AIChatViewModel {
     }
 
     nonisolated private func makeToolPreview(name: String, args: [String: Any]) -> String {
+        if name == RAGTool.name { return RAGTool.title }
         switch name {
         case "shell_execute":
             return "Executing..."
@@ -1246,6 +1403,7 @@ extension AIChatViewModel {
     /// property listed first in `propertyOrdering`) would be displayed
     /// in the terminal preview as literal `{"tool_title":"..."}`.
     nonisolated private func toolInputPreview(name: String, json: String) -> (preview: String?, description: String?) {
+        if name == RAGTool.name { return (nil, RAGTool.title) }
         let desc = extractPartialStringValue("tool_title", from: json)
 
         // Try to extract the primary parameter value from partial JSON

@@ -298,6 +298,10 @@ struct ChatMessageRow: View {
                 parts.append("Browser: \(action)\n\(block.content)")
             case .readImageTool(let path):
                 parts.append("Image: \(path)")
+            case .ragTool:
+                parts.append("RAG 记忆检索\n\(block.content)")
+            case .amadeusPerformTool:
+                break
             case .memoryTool(let action):
                 parts.append("Memory: \(action)\n\(block.content)")
             case .delegateTool(let title):
@@ -736,8 +740,13 @@ struct ChatMessageRow: View {
         .sheet(item: $detailBlock) { block in
             // [T-agent-tool-sheet-unified] The agent block takes the same
             // live sheet as every other tool.
-            ToolLiveSheet(toolBlocks: message.blocks.filter { $0.toolStatus != nil },
-                          initialIdx: message.blocks.filter({ $0.toolStatus != nil }).firstIndex(where: { $0.id == block.id }) ?? 0,
+            let visibleTools = message.blocks.filter {
+                guard $0.toolStatus != nil else { return false }
+                if case .amadeusPerformTool = $0.kind { return false }
+                return true
+            }
+            ToolLiveSheet(toolBlocks: visibleTools,
+                          initialIdx: visibleTools.firstIndex(where: { $0.id == block.id }) ?? 0,
                           toolSnapshots: toolSnapshots, browserPool: browserPool)
         }
     }

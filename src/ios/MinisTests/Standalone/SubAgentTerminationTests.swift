@@ -363,7 +363,7 @@ check("status returns last_tool_status / last_tool_result and the termination fi
       && bridge.contains("data[\"last_tool_result\"] = lastToolResult")
       && bridge.contains("data.merge(termination.payload()) { _, new in new }"))
 check("the new file is in the app target",
-      source("Minis.xcodeproj/project.pbxproj").contains("E5SAT0001 /* SubAgentTermination.swift in Sources */,"))
+      source("Amadeus.xcodeproj/project.pbxproj").contains("E5SAT0001 /* SubAgentTermination.swift in Sources */,"))
 
 print(failures == 0 ? "\n✅ ALL PASSED" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

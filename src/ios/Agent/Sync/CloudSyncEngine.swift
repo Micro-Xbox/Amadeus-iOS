@@ -429,7 +429,7 @@ final class CloudSyncEngine: ObservableObject {
         self.sessionCacheDir = library.appendingPathComponent("MinisChat/sync_etag_cache")
         self.globalEtagCacheURL = library.appendingPathComponent("MinisChat/sync_etag_global.plist")
         try? FileManager.default.createDirectory(at: sessionCacheDir, withIntermediateDirectories: true)
-        self.isEnabled = UserDefaults.standard.bool(forKey: "cloudSync.enabled")
+        self.isEnabled = SyncV2Bootstrap.isCloudAvailable && UserDefaults.standard.bool(forKey: "cloudSync.enabled")
 
         let ud = UserDefaults.standard
         // Default all categories to true if never set
@@ -540,7 +540,7 @@ final class CloudSyncEngine: ObservableObject {
     }
 
     func start() async {
-        guard isEnabled else {
+        guard SyncV2Bootstrap.isCloudAvailable, isEnabled else {
             syncStatus = .disabled
             return
         }

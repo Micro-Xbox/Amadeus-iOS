@@ -391,6 +391,17 @@ extension CollectionViewMessageListV3.Coordinator {
                         lastSpeakerWasUser = true
                     }
                 case .assistant:
+                    let hasVisibleBlock = message.blocks.contains {
+                        if case .amadeusPerformTool = $0.kind { return false }
+                        return true
+                    }
+                    let isLastAssistant = (message.id == messages.last(where: { $0.role == .assistant })?.id)
+                    let needsFooter = isLastAssistant
+                        || message.error != nil
+                        || (cellBridges[message.id]?.showUsage == true)
+                    // Avoid emitting an orphan header if a message ONLY holds
+                    // silent `.amadeusPerformTool` blocks with no footer to render.
+                    guard hasVisibleBlock || needsFooter else { continue }
                     if lastSpeakerWasUser {
                         newItems.append(.assistantHeader(message.id))
                     }
@@ -407,6 +418,16 @@ extension CollectionViewMessageListV3.Coordinator {
                     // `.toolGroup` row; its blocks follow that row only
                     // while it is expanded.
                     let runs = toolFolds.runs[message.id] ?? []
+                    let silentBlockIds: Set<UUID> = {
+                        var ids: Set<UUID>?
+                        for blk in message.blocks {
+                            if case .amadeusPerformTool = blk.kind {
+                                if ids == nil { ids = [] }
+                                ids?.insert(blk.id)
+                            }
+                        }
+                        return ids ?? []
+                    }()
                     var nextRun = 0
                     var bi = 0
                     let blocks = message.blocks
@@ -416,9 +437,15 @@ extension CollectionViewMessageListV3.Coordinator {
                             nextRun += 1
                             newItems.append(.toolGroup(message.id, run.firstBlockId))
                             if expandedToolGroups.contains(run.key) {
-                                newItems.append(contentsOf: run.memberIds.map { .assistantBlock(message.id, $0) })
+                                newItems.append(contentsOf: run.memberIds.compactMap {
+                                    silentBlockIds.contains($0) ? nil : MessageListItem.assistantBlock(message.id, $0)
+                                })
                             }
                             bi += run.memberIds.count
+                            continue
+                        }
+                        if case .amadeusPerformTool = blocks[bi].kind {
+                            bi += 1
                             continue
                         }
                         // [T-user-ask-notsent-merge] A not-sent user_ask after the
@@ -439,10 +466,6 @@ extension CollectionViewMessageListV3.Coordinator {
                     // footer IS needed later (e.g. showUsage toggled by
                     // double-tap), the toggle triggers a snapshot refresh
                     // which re-evaluates this condition.
-                    let isLastAssistant = (message.id == messages.last(where: { $0.role == .assistant })?.id)
-                    let needsFooter = isLastAssistant
-                        || message.error != nil
-                        || (cellBridges[message.id]?.showUsage == true)
                     if needsFooter {
                         newItems.append(.assistantFooter(message.id))
                     }
@@ -502,7 +525,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 // same-update-cycle observer (the failure mode behind the
                 // thinking-collapse bug).
                 for message in messages where message.role == .assistant {
-                    let count = message.blocks.count
+                    let count = message.blocks.reduce(into: 0) { n, blk in
+                        if case .amadeusPerformTool = blk.kind { return }
+                        n += 1
+                    }
                     let previous = lastBlockCountByMessage[message.id]
                     lastBlockCountByMessage[message.id] = count
                     guard previous == 0, count >= 1,
@@ -814,8 +840,8 @@ extension CollectionViewMessageListV3.Coordinator {
                             // contentSize-shrink jitter chain when scrolling through history.
                             let est = Self.estimateItemHeight(item, messages: messages, width: cvWidth)
                             layout.setEstimatedHeight(est, at: i)
-                        case .readImageTool:
-                            // In V3 block cells, readImageTool renders as a
+                        case .readImageTool, .ragTool:
+                            // In V3 block cells, readImageTool/ragTool render as a
                             // ToolCapsuleView (36pt), same as other tool types.
                             layout.setEstimatedHeight(36, at: i)
                         case .info:
@@ -830,6 +856,8 @@ extension CollectionViewMessageListV3.Coordinator {
                             // no measuring, and a memoized height wins above.
                             layout.setEstimatedHeight(
                                 Self.estimateItemHeight(item, messages: messages, width: cvWidth), at: i)
+                        case .amadeusPerformTool:
+                            layout.setEstimatedHeight(0, at: i)
                         default:
                             // Tool capsules (execute, browser, etc.) are 36pt
                             layout.setEstimatedHeight(36, at: i)
@@ -1160,6 +1188,8 @@ extension CollectionViewMessageListV3.Coordinator {
                         case .fileEditTool: "file_edit"
                         case .browserTool: "browser_use"
                         case .readImageTool: "read_image"
+                        case .ragTool: RAGTool.name
+                        case .amadeusPerformTool: AmadeusPerformTool.name
                         case .memoryTool: "memory"
                         case .delegateTool: SubAgentDefinition.toolName
                         case .userAskTool: UserAskTool.name
@@ -1268,7 +1298,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // Without this, contentSize can grow past the visible area
                 // (sub-viewport overflow) without anyone updating vm.isNearBottom,
                 // leaving the scroll-to-bottom button hidden when it should appear.
-                if let vm = self.vm {
+                if self.ownsViewModelState, let vm = self.vm {
                     let nb = isNearBottom()
                     if vm.isNearBottom != nb {
                         vm.isNearBottom = nb

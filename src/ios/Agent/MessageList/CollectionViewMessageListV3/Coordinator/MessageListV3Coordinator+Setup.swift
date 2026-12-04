@@ -209,7 +209,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // contentSize grows past the visible area), the published value
                 // would otherwise stay stuck at its prior reading and the
                 // scroll-to-bottom button never appears.
-                if let vm = self.vm {
+                if self.ownsViewModelState, let vm = self.vm {
                     let nb = self.isNearBottom()
                     if vm.isNearBottom != nb {
                         vm.isNearBottom = nb

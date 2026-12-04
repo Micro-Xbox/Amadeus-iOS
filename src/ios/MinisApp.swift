@@ -215,6 +215,7 @@ struct MinisApp: App {
     @available(iOS 17.0, *)
     @MainActor
     private static func startSyncEngines() async {
+        guard SyncV2Bootstrap.isCloudAvailable else { return }
         await SyncV2Bootstrap.startIfEnabled()
         if !SyncV2Bootstrap.shouldPauseV1() {
             await CloudSyncEngine.shared.start()
@@ -367,6 +368,9 @@ struct MinisApp: App {
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.
                     ConfigRegistry.shared.registerBuiltinsIfNeeded()
+                    AmadeusPackStore.shared.prepareAndCleanupOrphansOnLaunch()
+                    CharacterRAGService.shared.startIfNeeded()
+                    AmadeusSpeechService.shared.startIfNeeded()
                     // Register notification delegate for shortcut task tap-to-open
                     ShortcutNotificationDelegate.shared.register()
                     // Register App Shortcuts with the system so Siri and Spotlight discover them
@@ -456,6 +460,10 @@ struct MinisApp: App {
                     // Create /var/minis/mounts/<name> symlinks in the fakefs now
                     // that the rootfs exists and mounts are active.
                     AIChatViewModel.refreshMountedFolderSymlinks()
+                    if !SyncV2Bootstrap.isCloudAvailable {
+                        UserDefaults.standard.set(false, forKey: "cloudSync.enabled")
+                        UserDefaults.standard.set(false, forKey: "cloudSync.v2.enabled")
+                    }
                     // Start iCloud sync engine. v2 takes precedence when its
                     // feature flag is on (see SyncV2Bootstrap); v1 stays
                     // paused while v2 is active. When v2 is off, v1 boots
@@ -546,6 +554,7 @@ struct MinisApp: App {
                 await Task.yield()
 
                 ViewModelCache.shared.resumeAllStreamingUI()
+                AmadeusSpeechService.shared.handleSceneActiveChanged(true)
 
                 SessionLockStore.shared.evaluateAppLock()
 
@@ -661,6 +670,7 @@ struct MinisApp: App {
             // drain that competes with v2's send pipeline.
             if #available(iOS 17.0, *) {
                 Task { @MainActor in
+                    guard SyncV2Bootstrap.isCloudAvailable else { return }
                     if SyncV2Bootstrap.shouldPauseV1() {
                         // [T-icloud-device-heartbeat] Re-announce this device on
                         // every foreground resume so peers see a fresh lastSeen.
@@ -696,6 +706,7 @@ struct MinisApp: App {
 
         case .background:
             backgroundEntryDate = Date()
+            AmadeusSpeechService.shared.handleSceneActiveChanged(false)
             let remaining = UIApplication.shared.backgroundTimeRemaining
             lifecycleLog.info("[Lifecycle] → Background (remaining: \(Self.formatTimeRemaining(remaining)))")
             CrashReporter.shared.updateMarkerPhase(phase: "background")
@@ -750,8 +761,8 @@ struct MinisApp: App {
     // MARK: - FileProvider
 
     private static let fileProviderDomain = NSFileProviderDomain(
-        identifier: NSFileProviderDomainIdentifier("com.openminis.app.files"),
-        displayName: "Minis"
+        identifier: NSFileProviderDomainIdentifier(AppIdentifiers.fileProviderDomainID),
+        displayName: "Amadeus"
     )
 
     /// Bumped when we need to force-rebuild the FileProvider domain on next launch
@@ -791,7 +802,7 @@ struct MinisApp: App {
         guard previous != current else { return }
         UserDefaults.standard.set(current, forKey: key)
 
-        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.openminis.app") else { return }
+        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: AppIdentifiers.appGroupID) else { return }
         let dir = container.appendingPathComponent("MinisConfig", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("fp-sync-trace.log")
@@ -1178,7 +1189,10 @@ struct MinisApp: App {
     private static func migrateSharedDirToAppGroup() {
         let fm = FileManager.default
         let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.openminis.app")!
+        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: AppIdentifiers.appGroupID) else {
+            lifecycleLog.warning("[FileProvider] App Group container unavailable; skipping migration")
+            return
+        }
 
         let migrations: [(source: URL, dest: URL, label: String)] = [
             // Legacy Library/MinisChat/shared → new shared
@@ -1219,7 +1233,7 @@ struct MinisApp: App {
     /// targets logged during MOUNT setup.
     private static func logFPSyncTracePaths() {
         let fm = FileManager.default
-        let groupID = "group.com.openminis.app"
+        let groupID = AppIdentifiers.appGroupID
         let containerURL = fm.containerURL(forSecurityApplicationGroupIdentifier: groupID)
         let containerPath = containerURL?.path ?? "<nil>"
         let resolvedContainer = containerURL?.resolvingSymlinksInPath().path ?? "<nil>"

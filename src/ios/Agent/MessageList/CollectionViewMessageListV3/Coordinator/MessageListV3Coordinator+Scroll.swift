@@ -325,6 +325,7 @@ extension CollectionViewMessageListV3.Coordinator {
         func applySubViewportCompensation(caller: String = "?", forceRelax: Bool = false) -> Bool {
             guard let cv = viewController?.collectionView else { return false }
             let safeAreaTop = cv.safeAreaInsets.top
+            let safeAreaBottom = cv.safeAreaInsets.bottom
             // Use baseBottomInset (set by updateUIViewController) as the truth
             // for the non-compensated bottom. Reading cv.adjustedContentInset.bottom
             // here would create a feedback loop: we'd be measuring the inset we
@@ -332,16 +333,18 @@ extension CollectionViewMessageListV3.Coordinator {
             // [T-in-chat-search] Not while searching: the composer it makes
             // room for is hidden (see `searchHidesComposer`).
             let bottomInsetBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            let visibleH = cv.bounds.height - safeAreaTop - bottomInsetBase
+            let effectiveBottomInset = bottomInsetBase + safeAreaBottom
+            let visibleH = cv.bounds.height - safeAreaTop - effectiveBottomInset
             let overflow = cv.contentSize.height - visibleH
             // Active compensation: content overflows but UIKit thinks no scroll
             // is needed. UIKit's natural maxContentOffset is
             //   contentSize - bounds + adjustedContentInset.top + adjustedContentInset.bottom
-            // safeAreaTop becomes adjustedContentInset.top, so include it here —
-            // omitting it under-counts maxOffset by safeAreaTop (~116pt) and
-            // wrongly engages compensation when content already fits naturally.
+            // safeAreaTop/safeAreaBottom become part of adjustedContentInset when
+            // the list extends under the navbar and bottom safe area, so include
+            // both here — omitting either under-counts maxOffset and wrongly
+            // engages compensation when content already fits naturally.
             let rawMaxOff = cv.contentSize.height - cv.bounds.height
-                          + bottomInsetBase + safeAreaTop
+                          + effectiveBottomInset + safeAreaTop
             let needsCompensation = overflow > 0 && rawMaxOff <= 0
             let prevBottomInset = cv.contentInset.bottom
 
@@ -527,7 +530,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// scrollViewDidScroll lands just outside the threshold. Called on the
         /// main thread after a jump settles.
         func syncScrollFlags() {
-            guard let vm else { return }
+            guard ownsViewModelState, let vm else { return }
             let nb = isNearBottom()
             if vm.isNearBottom != nb {
                 AppLogger(category: "ScrollDiag").info("[ScrollDiag][syncScrollFlags] isNearBottom \(vm.isNearBottom)→\(nb) \(Self.nbDump(viewController?.collectionView))")
@@ -535,5 +538,23 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             let atTop = isAtContentTop()
             if vm.isAtFirstTurn != atTop { vm.isAtFirstTurn = atTop }
+        }
+
+        /// [Amadeus §4.4] Re-installs the view model's single-slot callbacks
+        /// for THIS list when it becomes the owner again (the Amadeus
+        /// transcript sheet's list, which held them, is being released). Same
+        /// behaviour as the closures bindViewModel installs on mount.
+        func reclaimViewModelCallbacks() {
+            guard ownsViewModelState, let vm else { return }
+            vm.captureViewportSnapshot = { [weak self] in self?.captureViewportSnapshot() }
+            vm.onStreamingUIUpdatesResumed = { [weak self] in
+                guard let self else { return }
+                let work = {
+                    guard self.hasPendingSnapshot else { return }
+                    AppLogger(category: "PendingSnap").info("[PendingSnap] suspend-resume flush after ownership reclaim (hasPendingSnapshot=true)")
+                    self.flushPendingSnapshotIfNeeded(caller: "suspend-resume")
+                }
+                if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+            }
         }
 }

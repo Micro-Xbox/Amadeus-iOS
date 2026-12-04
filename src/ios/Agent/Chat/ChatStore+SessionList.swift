@@ -516,10 +516,13 @@ extension ChatStore {
             case .mediaRef:
                 hasMedia = true
             case .toolUse(let tu):
-                toolUses.append(tu)
+                if tu.name != AmadeusPerformTool.name {
+                    toolUses.append(tu)
+                }
             case .toolResult(let tr):
                 toolResults.append(tr)
             case .text(var t) where !t.isEmpty:
+                if RawMessage.isInternalBridgeText(t) { continue }
                 t = RawMessage.stripSystemReminders(t)
                 if let start = t.range(of: "<user-attached-files>") {
                     let end = t.range(of: "</user-attached-files>")
@@ -559,6 +562,7 @@ extension ChatStore {
             case .mediaRef:
                 hasMedia = true
             case .toolUse(let tu):
+                if tu.name == AmadeusPerformTool.name { continue }
                 lastToolUse = tu
                 continue
             case .text(var t) where !t.isEmpty:
@@ -588,6 +592,7 @@ extension ChatStore {
                 t = RawMessage.stripSystemReminders(t)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !t.isEmpty else { continue }
+                if RawMessage.isInternalBridgeText(t) { continue }
                 // [T-p3-agent-callback-cell] An agent callback previews as one
                 // readable line, never as its XML envelope.
                 if let cb = AgentCallback.parse(t) {
@@ -627,6 +632,7 @@ extension ChatStore {
     /// to the bare tool name. Output is capped at 100 chars to match the text
     /// preview ceiling.
     private func summarizeToolUse(_ tu: ToolUse) -> String {
+        if tu.name == AmadeusPerformTool.name { return "" }
         let input: [String: Any] = {
             guard let d = tu.input.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any]

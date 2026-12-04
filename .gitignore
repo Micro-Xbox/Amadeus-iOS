@@ -163,3 +163,43 @@ src/android/app/libs/rclone.aar
 deps/aot/*.S
 deps/aot/.build/
 deps/aot/.build-iphonesimulator/
+
+# ── Amadeus external asset packs & ML binaries (never commit) ──
+*.gsvbundle/
+*.mlpackage/
+*.mlmodelc/
+*.mlmodel
+*.safetensors
+*.ckpt
+*.pth
+*.f32
+*.npz
+AmadeusBundle/
+OpenJTalk.xcframework/
+open_jtalk_dic*/
+live2dcubismcore.min.js
+*.moc3
+
+# Live2D WebScene local runtime assets & node caches
+Amadeus_Speech_Live2D/live2ddemo/WebScene/public/local/
+Amadeus_Speech_Live2D/live2ddemo/WebScene/node_modules/
+Amadeus_Speech_Live2D/live2ddemo/WebScene/dist/
+src/ios/Resources/WebResources/local/
+
+# Amadeus RAG local corpus, caches & generated build outputs
+Amadeus_RAG/.venv/
+Amadeus_RAG/.cache/
+Amadeus_RAG/ios-resources/
+Amadeus_RAG/raw/
+Amadeus_RAG/chunking-v1/
+Amadeus_RAG/embedding-v1/
+Amadeus_RAG/swift-tools/.build/
+Amadeus_RAG/swift-tools/.swiftpm/
+Amadeus_RAG/swift-v1/*.jsonl
+Amadeus_RAG/swift-retrieval-v1/*.jsonl
+Amadeus_RAG/coreml-v1/*.jsonl
+Amadeus_RAG/coreml-v1/conversion.json
+
+# Local developer signing / bundle overrides (never commit)
+src/ios/Local.xcconfig
+

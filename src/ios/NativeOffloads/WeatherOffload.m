@@ -146,6 +146,12 @@ static int weather_handler(int argc, char **argv,
     BOOL quiet = noff_has_flag(argc, argv, "-q") || noff_has_flag(argc, argv, "--quiet");
 
     NSString *subcmd = noff_get_subcommand(argc, argv);
+    if ([[NSBundle.mainBundle objectForInfoDictionaryKey:@"MinisLocalOnly"] boolValue]) {
+        noff_emit_json(stdout_fd,
+            noff_json_error(TOOL_NAME, subcmd ?: @"current", NOFF_ERR_NOT_AVAILABLE,
+                @"WeatherKit is disabled in this local build."), compact, quiet);
+        return NOFF_EXIT_NOT_AVAILABLE;
+    }
     if (!subcmd) {
         // [T-offload-defaults-batch-ios] Bare `apple-weather` (including
         // flags-only invocations) defaults to `current` — same pattern as

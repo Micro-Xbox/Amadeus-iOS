@@ -196,8 +196,8 @@ final class ConfigConfirmationGate: ObservableObject {
             content.body = caption
         } else {
             content.body = change.items.count > 1
-                ? "\(change.items.count) changes need your review — open Minis to approve or reject."
-                : "A change needs your review — open Minis to approve or reject."
+                ? "\(change.items.count) changes need your review — open Amadeus to approve or reject."
+                : "A change needs your review — open Amadeus to approve or reject."
         }
         content.sound = .default
         content.categoryIdentifier = Self.notifyCategoryId

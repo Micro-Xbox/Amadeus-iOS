@@ -1660,6 +1660,7 @@ struct PastableTextView: UIViewRepresentable {
     /// `generation` once; nil (the default) leaves every other call site of
     /// this view untouched.
     var contextUsageHint: ContextUsageHint? = nil
+    var singleLinePlaceholder: Bool = false
     var onPasteImage: (UIImage) -> Void
     var onPasteFile: (URL) -> Void
     /// [T-paste-placeholder] See PastableUITextView.onPasteLongText.
@@ -1698,6 +1699,7 @@ struct PastableTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PastableUITextView {
         let tv = PastableUITextView()
+        tv.overrideUserInterfaceStyle = context.environment.amadeusBackgroundActive ? .dark : .unspecified
         tv.delegate = context.coordinator
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         tv.backgroundColor = .clear
@@ -1843,6 +1845,10 @@ struct PastableTextView: UIViewRepresentable {
         // the placeholder. The @Binding writes kept working, which is why
         // the freeze went unnoticed. Standard UIViewRepresentable practice.
         context.coordinator.parent = self
+        let desiredStyle: UIUserInterfaceStyle = context.environment.amadeusBackgroundActive ? .dark : .unspecified
+        if tv.overrideUserInterfaceStyle != desiredStyle {
+            tv.overrideUserInterfaceStyle = desiredStyle
+        }
         // [T-ipad-composer-resize] Track the growth cap as the user drags. The
         // invalidate is required: `maxHeight` feeds `intrinsicContentSize` and
         // `isScrollEnabled`, neither of which UIKit re-derives on its own, so
@@ -2237,6 +2243,20 @@ struct PastableTextView: UIViewRepresentable {
 
         /// Put pool entry `index` on the label: a text entry in the input font,
         /// a usage page fitted and tinted like the transient usage line.
+        private func applyPlaceholderLineMode(to label: UILabel, isUsageHint: Bool) {
+            let singleLine = parent.singleLinePlaceholder && !isUsageHint
+            if singleLine {
+                if label.numberOfLines != 1 { label.numberOfLines = 1 }
+                if !label.adjustsFontSizeToFitWidth { label.adjustsFontSizeToFitWidth = true }
+                if abs(label.minimumScaleFactor - 0.75) > 0.001 { label.minimumScaleFactor = 0.75 }
+                if label.lineBreakMode != .byTruncatingTail { label.lineBreakMode = .byTruncatingTail }
+            } else {
+                if label.numberOfLines != 0 { label.numberOfLines = 0 }
+                if label.adjustsFontSizeToFitWidth { label.adjustsFontSizeToFitWidth = false }
+                if label.lineBreakMode != .byWordWrapping { label.lineBreakMode = .byWordWrapping }
+            }
+        }
+
         private func applyPoolEntry(_ index: Int, to label: UILabel, in textView: UITextView, animated: Bool) {
             let apply: () -> Void
             if let page = usagePage(atPoolIndex: index) {
@@ -2244,6 +2264,7 @@ struct PastableTextView: UIViewRepresentable {
                 poolUsageFitWidth = textView.bounds.width
                 poolUsageFitBase = textView.font?.pointSize ?? label.font.pointSize
                 apply = {
+                    self.applyPlaceholderLineMode(to: label, isUsageHint: true)
                     label.attributedText = attributed
                     label.accessibilityLabel = page.text
                 }
@@ -2252,6 +2273,9 @@ struct PastableTextView: UIViewRepresentable {
                 apply = {
                     // After an attributed assignment `label.font` is the
                     // (possibly shrunk) usage font; back to the input font.
+                    // Line mode first: PlaceholderFirstFocusProtectionTests pins
+                    // the font → accessibilityLabel → text lines as contiguous.
+                    self.applyPlaceholderLineMode(to: label, isUsageHint: false)
                     if let font = textView.font { label.font = font }
                     label.accessibilityLabel = nil
                     label.text = text
@@ -2398,7 +2422,10 @@ struct PastableTextView: UIViewRepresentable {
             let attributed = fittedHint(hint, in: textView, fallbackFont: label.font)
             // VoiceOver hears the whole line; the label itself does not rotate.
             label.accessibilityLabel = hint.text
-            let apply = { label.attributedText = attributed }
+            let apply = {
+                self.applyPlaceholderLineMode(to: label, isUsageHint: true)
+                label.attributedText = attributed
+            }
             // Reduce Motion: swap instantly, same as the rotation.
             if UIAccessibility.isReduceMotionEnabled {
                 apply()
@@ -2487,6 +2514,7 @@ struct PastableTextView: UIViewRepresentable {
                 // [T-composer-hint-fit] Back to the input font first: after an
                 // attributed assignment `label.font` is the (shrunk) hint font.
                 if let font = textView.font { label.font = font }
+                applyPlaceholderLineMode(to: label, isUsageHint: false)
                 label.accessibilityLabel = nil
                 label.text = placeholderPool[0]
             }
@@ -2664,6 +2692,7 @@ struct PastableTextView: UIViewRepresentable {
             // re-assert it instead (a font-size change re-applies the label
             // font and would otherwise flatten the highlight).
             if hasUnconsumedTransientHint, let hint = transientHint {
+                applyPlaceholderLineMode(to: label, isUsageHint: isTransientHintOnLabel)
                 // Only once the debounce has applied it; before that the label
                 // keeps whatever it showed, and the crossfade lands on time.
                 if transientHintApplied,
@@ -2680,6 +2709,7 @@ struct PastableTextView: UIViewRepresentable {
             // [T-composer-hint-in-rotation] A usage page from the pool stays
             // on screen; re-fit it when the figures, width or font change.
             if let page = usagePage(atPoolIndex: placeholderPoolIndex) {
+                applyPlaceholderLineMode(to: label, isUsageHint: true)
                 if label.text != page.text
                     || abs(textView.bounds.width - poolUsageFitWidth) > 0.5
                     || textView.font.map({ $0.pointSize != poolUsageFitBase }) == true {
@@ -2694,6 +2724,7 @@ struct PastableTextView: UIViewRepresentable {
                 applyPoolEntry(0, to: label, in: textView, animated: false)
                 return
             }
+            applyPlaceholderLineMode(to: label, isUsageHint: false)
             let text = pool[placeholderPoolIndex]
             if label.text != text { label.text = text }
         }

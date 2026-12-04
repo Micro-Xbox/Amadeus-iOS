@@ -2,10 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AmadeusAppGroupIdentifier</key>
+	<string>$(APP_GROUP_ID)</string>
+	<key>AmadeusFileProviderDomainIdentifier</key>
+	<string>$(FILE_PROVIDER_DOMAIN_ID)</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionFileProviderDocumentGroup</key>
-		<string>group.com.openminis.app</string>
+		<string>$(APP_GROUP_ID)</string>
 		<key>NSExtensionFileProviderSupportsEnumeration</key>
 		<true/>
 		<key>NSExtensionFileProviderSupportsTrash</key>

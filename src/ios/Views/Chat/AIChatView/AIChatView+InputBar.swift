@@ -115,28 +115,33 @@ extension AIChatView {
                     .padding(.top, 8)
                 }
 
-                inputFieldOrWaveform
+                let usesInlineCapsule = !voiceInputActive && speechManager.state != .recording && vm.editingMessageIndex == nil
+                if usesInlineCapsule {
+                    inputInlineCapsuleRow
+                } else {
+                    inputFieldOrWaveform
 
-                inputBottomRow
-                    // [T-ios-de-voice-toolbar] Measure the row so the
-                    // read-aloud toggle can decide whether its label fits.
-                    // `onGeometryChange`, NOT a GeometryReader background —
-                    // [T-ios-geometry-observer-crash] traced an async-renderer
-                    // SIGTRAP to that scaffold, and this file already
-                    // standardised on the observer for exactly that reason.
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width
-                    } action: { w in
-                        guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
-                        inputBottomRowWidth = w
-                    }
-                    // Padding applied AFTER the observer, so the measured
-                    // width is the row's own usable space and needs no
-                    // constant subtracted back out of it.
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    inputBottomRow
+                        // [T-ios-de-voice-toolbar] Measure the row so the
+                        // read-aloud toggle can decide whether its label fits.
+                        // `onGeometryChange`, NOT a GeometryReader background —
+                        // [T-ios-geometry-observer-crash] traced an async-renderer
+                        // SIGTRAP to that scaffold, and this file already
+                        // standardised on the observer for exactly that reason.
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.width
+                        } action: { w in
+                            guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
+                            inputBottomRowWidth = w
+                        }
+                        // Padding applied AFTER the observer, so the measured
+                        // width is the row's own usable space and needs no
+                        // constant subtracted back out of it.
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
+                }
             })
-            .contentShape(RoundedRectangle(cornerRadius: 20))
+            .contentShape(RoundedRectangle(cornerRadius: AmadeusStageLayoutConfig.capsuleCornerRadius))
             .onTapGesture { inputFocused = true }
             .onReceive(speechManager.$recognizedText) { text in
                 guard speechManager.state == .recording || !text.isEmpty else { return }
@@ -178,8 +183,11 @@ extension AIChatView {
                 ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
             }
             .frame(maxWidth: maxContentWidth)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            // [Amadeus §4.4] Narrower, lower capsule: wider side insets and a
+            // small bottom inset, both hand-tunable in AmadeusStageLayoutConfig.
+            .padding(.horizontal, AmadeusStageLayoutConfig.capsuleOuterHorizontalPadding)
+            .padding(.top, AmadeusStageLayoutConfig.capsuleOuterTopPadding)
+            .padding(.bottom, AmadeusStageLayoutConfig.capsuleOuterBottomPadding)
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -501,14 +509,26 @@ extension AIChatView {
             // Fade from transparent (top) to solid background (bottom half)
             // so scrolling content doesn't bleed through below the input bar,
             // while keeping the gap between tool status bar and input bar clear.
-            LinearGradient(
-                stops: [
-                    .init(color: ChatColors.background.opacity(0), location: 0),
-                    .init(color: ChatColors.background, location: 0.8),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            // Keep completely clear when Live2D backdrop is active so the
+            // lower half has zero unrequested mask/shading.
+            Group {
+                if isLive2DBackgroundActive {
+                    Color.clear
+                } else if #available(iOS 26.0, *) {
+                    // iOS 26+: floating Liquid Glass capsule lets scrolled text flow
+                    // continuously behind and below into the bottom safe area (no opaque band).
+                    Color.clear
+                } else {
+                    LinearGradient(
+                        stops: [
+                            .init(color: ChatColors.background.opacity(0), location: 0),
+                            .init(color: ChatColors.background, location: 0.8),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            }
         )
     }
 }

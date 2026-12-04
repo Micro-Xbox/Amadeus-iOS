@@ -13,6 +13,11 @@ private let logger = AppLogger(category: "SyncCore")
 /// (at app start; an in-place hot-swap mid-session is not supported).
 enum SyncV2Bootstrap {
 
+    /// Keep service calls disabled when their signing entitlements are omitted.
+    static var isCloudAvailable: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "MinisLocalOnly") as? Bool != true
+    }
+
     /// [T-ios-icloud-ckrecordid-nilname-crash] Per-step guard for the
     /// deferred startup chain. Catches Swift errors thrown from `body` and
     /// logs them under a step label so one failing step doesn't take the
@@ -42,6 +47,7 @@ enum SyncV2Bootstrap {
     /// Override via the `cloudSync.v2.enabled` UserDefaults key directly
     /// during development.
     static var isEnabled: Bool {
+        guard isCloudAvailable else { return false }
         let key = "cloudSync.v2.enabled"
         if UserDefaults.standard.object(forKey: key) == nil {
             // Inherit from v1 if the user ever interacted with that
@@ -65,6 +71,7 @@ enum SyncV2Bootstrap {
     }
 
     static func setEnabled(_ enabled: Bool) {
+        guard isCloudAvailable else { return }
         let prev = UserDefaults.standard.object(forKey: "cloudSync.v2.enabled") as? Bool ?? true
         UserDefaults.standard.set(enabled, forKey: "cloudSync.v2.enabled")
         logger.info("[SyncCore] v2 enabled flag set to \(enabled) (was \(prev))")

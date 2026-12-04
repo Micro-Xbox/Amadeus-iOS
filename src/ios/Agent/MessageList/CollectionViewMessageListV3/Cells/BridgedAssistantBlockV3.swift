@@ -35,6 +35,8 @@ struct BridgedAssistantBlockV3: View {
         case .fileEditTool: return "assistantFileEditBlock"
         case .browserTool: return "assistantBrowserBlock"
         case .readImageTool: return "assistantReadImageBlock"
+        case .ragTool: return "assistantRAGBlock"
+        case .amadeusPerformTool: return "assistantAmadeusPerformBlock"
         case .memoryTool: return "assistantMemoryBlock"
         case .delegateTool: return "assistantDelegateBlock"
         case .userAskTool: return "assistantUserAskBlock"

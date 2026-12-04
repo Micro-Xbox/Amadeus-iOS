@@ -712,6 +712,7 @@ final class ViewModelCache {
     func remove(sessionId: String) {
         lruOrder.removeAll { $0 == sessionId }
         poolKinds.removeValue(forKey: sessionId)
+        AmadeusSpeechService.shared.stopIfOwnedBy(sessionId: sessionId)
         if let removed = cache.removeValue(forKey: sessionId) {
             removed.cancel()
             logger.info("🔄SESSION ViewModelCache REMOVE session=\(sessionId) vm=\(removed.vmInstanceId)")

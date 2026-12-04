@@ -69,6 +69,7 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             for msg in messages where msg.role == .assistant && msg.id != tail?.id {
                 let hasLiveTool = msg.blocks.contains { blk in
+                    if case .amadeusPerformTool = blk.kind { return false }
                     switch blk.toolStatus {
                     case .running, .streaming: return true
                     default: return false
@@ -346,6 +347,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 case .info:
                     let lineCount = max(1, block.content.components(separatedBy: "\n").count)
                     return CGFloat(20 + lineCount * 16)
+                case .amadeusPerformTool:
+                    return 0
                 default: return 36  // Tool capsules (execute, browser, etc.): no wrapper pad
                 }
             case .assistantFooter:

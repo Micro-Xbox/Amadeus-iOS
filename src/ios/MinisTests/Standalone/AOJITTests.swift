@@ -30,7 +30,7 @@ let repo = ios.deletingLastPathComponent().deletingLastPathComponent()
 func read(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
 let view = read(ios.appendingPathComponent("Views/Rootfs/AOJITSettingsView.swift"))
 let kernel = read(ios.appendingPathComponent("iSH/ISHKernel.m"))
-let pbx = read(ios.appendingPathComponent("Minis.xcodeproj/project.pbxproj"))
+let pbx = read(ios.appendingPathComponent("Amadeus.xcodeproj/project.pbxproj"))
 let buildIsh = read(repo.appendingPathComponent("deps/build_ish.sh"))
 let buildAot = read(repo.appendingPathComponent("deps/build_aot.sh"))
 let readme = read(repo.appendingPathComponent("deps/aot/README.md"))

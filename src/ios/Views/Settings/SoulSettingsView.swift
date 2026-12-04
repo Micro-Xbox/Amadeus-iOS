@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 
-/// Settings page for SOUL.md — Minis's persistent personality file.
+/// Settings page for SOUL.md — Amadeus's persistent personality file.
 /// Lives between Skills and Memory in the Agent Runtime section.
 struct SoulSettingsView: View {
     @State private var name: String = SoulMetadata.default.name
@@ -47,13 +47,13 @@ struct SoulSettingsView: View {
 
             Section(AppLocalized("Identity")) {
                 LabeledContent(AppLocalized("Name")) {
-                    TextField("Minis", text: $name)
+                    TextField(SoulStore.defaultDisplayName, text: $name)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
                 }
                 LabeledContent(AppLocalized("Style")) {
-                    TextField(AppLocalized("e.g. Warm, direct, opinionated"), text: $style)
+                    TextField(SoulStore.defaultStyle, text: $style)
                         .multilineTextAlignment(.trailing)
                 }
                 Picker(AppLocalized("Language"), selection: $lang) {
@@ -228,13 +228,15 @@ struct SoulSettingsView: View {
                 Text(AppLocalized("Any image works. It's cropped to a square and shown with rounded corners."))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(name.isEmpty ? "Minis" : name)
+                let previewName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? SoulStore.defaultDisplayName : name
+                let previewStyle = style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? SoulStore.defaultStyle : style
+                Text(previewName)
                     .font(.title3.weight(.semibold))
-                if !style.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Text(style)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                Text(previewStyle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -247,14 +249,16 @@ struct SoulSettingsView: View {
                 .frame(minHeight: 220)
                 .font(.system(.body, design: .monospaced))
                 .scrollContentBackground(.hidden)
-            // SwiftUI's TextEditor has no native placeholder. We render
-            // a greyed hint on top when the body is empty + not being
-            // typed into. allowsHitTesting(false) so taps fall through
-            // to the editor below.
+            // SwiftUI's TextEditor has no native placeholder. When the user
+            // has not written a custom body yet, render the built-in Amadeus
+            // SOUL.md persona verbatim in tertiary grey so it stays fully
+            // readable without clipping, while allowsHitTesting(false) lets
+            // taps fall through to the editor below for free editing.
             if bodyText.isEmpty {
-                Text(AppLocalized("Describe the personality and voice you want for your agent"))
+                Text(SoulStore.defaultSoulPlaceholder)
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8)
                     .padding(.leading, 5)
                     .allowsHitTesting(false)
@@ -331,6 +335,27 @@ struct SoulSettingsView: View {
 
     private func save() {
         do {
+            // If the user pasted a complete SOUL.md (frontmatter + body) into
+            // the editor, fold its frontmatter into the form fields so we don't
+            // serialize nested `---` blocks onto disk.
+            let trimmedLeading = bodyText.drop(while: { $0 == "\n" || $0 == "\r" })
+            if trimmedLeading.hasPrefix("---") {
+                let parsed = SoulMDParser.parse(bodyText)
+                if parsed.body != bodyText {
+                    if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       !parsed.metadata.name.isEmpty {
+                        name = parsed.metadata.name
+                    }
+                    if style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       !parsed.metadata.style.isEmpty {
+                        style = parsed.metadata.style
+                    }
+                    if !parsed.metadata.lang.isEmpty {
+                        lang = parsed.metadata.lang
+                    }
+                    bodyText = parsed.body
+                }
+            }
             let f = currentFile
             try SoulStore.save(f)
             loadedRef.value = f

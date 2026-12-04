@@ -1,0 +1,12 @@
+// Default neutral open-source identifiers for Amadeus-iOS.
+// To sign on your own iPhone with a personal Apple Developer Team and Bundle ID,
+// copy `src/ios/Local.xcconfig.example` to `src/ios/Local.xcconfig` (gitignored)
+// and override the settings below.
+
+APP_BUNDLE_ID = org.amadeus.ios.local
+APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+FILE_PROVIDER_DOMAIN_ID = $(APP_BUNDLE_ID).files
+DEVELOPMENT_TEAM =
+
+#include? "ProviderCustomization.xcconfig"
+#include? "../Local.xcconfig"

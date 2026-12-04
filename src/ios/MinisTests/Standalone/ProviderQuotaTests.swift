@@ -82,7 +82,7 @@ let store = source("Providers/Quota/QuotaStore.swift")
 let section = source("Views/Providers/ProviderQuotaSection.swift")
 let detail = source("Views/Providers/ProviderInstanceDetailView.swift")
 let app = source("MinisApp.swift")
-let pbx = source("Minis.xcodeproj/project.pbxproj")
+let pbx = source("Amadeus.xcodeproj/project.pbxproj")
 
 // MARK: - A. Compiled harness
 

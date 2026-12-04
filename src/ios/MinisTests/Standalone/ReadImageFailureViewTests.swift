@@ -98,7 +98,7 @@ check("missing file: says so, and how to fix it",
       got["missing"] == "Error: No file at '/var/minis/workspace/q.png'. If a command in this same turn creates it, read it in the next turn after that command has finished.")
 check("empty file: says it may still be written", got["empty"]?.contains("exists but is empty (0 bytes)") == true)
 check("undecodable file: says it exists, its size, the formats", got["undecodable"]?.contains("exists (1234 bytes) but is not a decodable image") == true)
-check("unresolvable path: points at /var/minis/", got["unresolved"]?.contains("not a readable Minis path") == true)
+check("unresolvable path: points at /var/minis/", got["unresolved"]?.contains("not a readable Amadeus path") == true)
 try? FileManager.default.removeItem(at: tmp)
 
 print("[3] Wiring")

@@ -1,0 +1,4 @@
+# Additive conversion tools for the existing macOS ARM64 / Python 3.12 environment.
+# Full installed snapshot: requirements-coreml.lock.txt. Original embedding lock is unchanged.
+-r requirements.lock.txt
+coremltools==9.0

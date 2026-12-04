@@ -1492,6 +1492,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             // RPC/intent entry points), so mirroring here means no caller has
             // to remember to do it.
             openCodeSessionBox.value = sessionId
+            if oldValue != sessionId { endRAGTurn(); ragTurn = nil }
+            AmadeusSpeechService.shared.handleSessionIdChanged(from: oldValue, to: sessionId)
         }
     }
 
@@ -1577,6 +1579,13 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     /// Unified conversation history used by both Anthropic and Gemini agent loops.
     var agentHistory: [AgentMessage] = []
+    /// 本轮RAG只留在内存，不写入聊天DB、压缩摘要或同步。
+    var ragTurn: RAGTurnState?
+    var ragRunID: UUID?
+    /// Amadeus 演出与 TTS 状态（每轮生命周期随 agent loop 起止）。
+    var amadeusTurn: AmadeusTurnState?
+    /// 同步文字出现与 Chunk 0 音频缓冲（仅由 accepted final `amadeus_perform` 激活）。
+    var turnCurtainBarrier: TurnCurtainBarrier?
 
     #if DEBUG
     /// [T-ios-log-noise-reduction] High-water mark of how many agentHistory

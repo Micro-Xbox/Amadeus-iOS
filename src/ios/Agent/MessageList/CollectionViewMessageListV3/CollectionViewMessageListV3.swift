@@ -129,9 +129,20 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// rows appended right after a send can take the space a shrinking composer
     /// releases (see `ComposerShrinkAbsorption`). nil = no composer.
     var composerLiveHeight: ComposerLiveHeight? = nil
+    var forceDarkAppearance: Bool = false
+    var suppressExtraTopInset: Bool = false
+    var amadeusPullBarTopClearance: CGFloat = 0
+    var onPullDownAtTop: (() -> Void)? = nil
+    var onPullUpAtBottom: (() -> Void)? = nil
+    /// [Amadeus §4.4] See `Coordinator.ownsViewModelState`. Default true:
+    /// every list outside the Amadeus transcript sheet hand-off owns the vm.
+    var ownsViewModelState: Bool = true
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
+        // Before attach → bindViewModel, so a passive list never claims the
+        // view model's single-slot callbacks on mount.
+        context.coordinator.ownsViewModelState = ownsViewModelState
         context.coordinator.attach(to: vc, vm: vm)
         // Drops are handled exclusively by the SwiftUI `.onDrop` on the chat
         // root view. Previously a UIDropInteraction here intercepted drops on
@@ -155,6 +166,17 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // (device ring trace: coordinator vm read false at every sync while
         // the buttons stayed hidden at diff≈2700pt from the bottom).
         coord.rebindViewModelIfNeeded(vm)
+        // [Amadeus §4.4] Ownership hand-off (transcript sheet dismissed →
+        // the stage list becomes the owner again): re-claim the callbacks a
+        // since-released sheet list had installed, and publish this list's
+        // real scroll flags.
+        if coord.ownsViewModelState != ownsViewModelState {
+            coord.ownsViewModelState = ownsViewModelState
+            if ownsViewModelState {
+                coord.reclaimViewModelCallbacks()
+                coord.syncScrollFlags()
+            }
+        }
         coord.onRetryMessage = onRetryMessage
         coord.onOpenSoulSettings = onOpenSoulSettings
         coord.onRetryLast = onRetryLast
@@ -169,7 +191,13 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.onRevertCompact = onRevertCompact
         coord.onForceSync = onForceSync
         coord.onShareMessages = onShareMessages
+        coord.onPullDownAtTop = onPullDownAtTop
+        coord.onPullUpAtBottom = onPullUpAtBottom
         coord.maxContentWidth = maxContentWidth
+        let wantedStyle: UIUserInterfaceStyle = forceDarkAppearance ? .dark : .unspecified
+        if vc.overrideUserInterfaceStyle != wantedStyle {
+            vc.overrideUserInterfaceStyle = wantedStyle
+        }
 
         // Bottom inset base = input bar + tool bar overlay height + breathing room.
         // applySubViewportCompensation is the only writer of cv.contentInset.bottom;
@@ -260,6 +288,8 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // already position content), so this is a no-op there.
         let cvTop = vc.collectionView!
         coord.extraTopInset = extraTopInset
+        if suppressExtraTopInset { coord.extraTopInset = 0 }
+        coord.extraTopInset += amadeusPullBarTopClearance
         if abs(cvTop.contentInset.top - coord.baseContentInsetTop) > 0.5 {
             cvTop.contentInset.top = coord.baseContentInsetTop
         }

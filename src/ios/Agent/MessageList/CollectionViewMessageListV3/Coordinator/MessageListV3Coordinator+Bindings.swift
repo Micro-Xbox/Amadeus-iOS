@@ -143,6 +143,10 @@ extension CollectionViewMessageListV3.Coordinator {
             //     missing trigger when suspend finally lifts. Only flush when the
             //     loop is no longer processing (a mid-stream resume is handled by
             //     the live subscriptions / settle path).
+            // [Amadeus §4.4] Single-slot callbacks: only the owning list
+            // installs them (a passive stage list under the transcript sheet
+            // must not steal them from the sheet's list).
+            if ownsViewModelState {
             // [T-voice-viewport-context] Voice correction asks for the on-screen rows.
             vm.captureViewportSnapshot = { [weak self] in self?.captureViewportSnapshot() }
 
@@ -161,6 +165,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     self.flushPendingSnapshotIfNeeded(caller: "suspend-resume")
                 }
                 if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+            }
             }
 
             // 1b. Retry truncation signal — `retryFromToolBlock`'s sub-message

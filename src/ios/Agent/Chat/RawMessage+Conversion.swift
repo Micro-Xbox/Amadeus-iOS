@@ -265,6 +265,9 @@ extension RawMessage {
                     let path = extractStringParam("path", from: tu.input)
                     kind = .readImageTool(path: path)
                     content = "Reading image \(path)..."
+                case RAGTool.name:
+                    kind = .ragTool
+                    content = RAGTool.title
                 case "memory_write", "memory_get":
                     kind = .memoryTool(action: tu.name)
                     content = tu.name == "memory_write" ? "Writing memory..." : "Reading memory..."
@@ -275,6 +278,9 @@ extension RawMessage {
                     // [T-user-ask] The card renders from the input (questions)
                     // and, once paired, the result JSON in `content`.
                     kind = .userAskTool
+                    content = ""
+                case AmadeusPerformTool.name:
+                    kind = .amadeusPerformTool
                     content = ""
                 default:
                     kind = .shellTool(command: tu.name)
@@ -287,7 +293,7 @@ extension RawMessage {
                 // orphaned tool_uses (app killed / run cancelled before the result
                 // was persisted) and are marked .cancelled.
                 let block = AssistantBlock(kind: kind, content: content, toolStatus: .running, toolUseId: tu.toolUseId)
-                block.toolSummary = tu.description
+                block.toolSummary = tu.name == RAGTool.name ? RAGTool.title : tu.description
                 block.toolInputArgs = tu.input
                 // Restore browserURL: use arg URL or inherit from last browser block
                 if case .browserTool = kind {

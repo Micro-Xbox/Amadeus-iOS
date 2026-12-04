@@ -32,8 +32,103 @@ extension AIChatView {
         return 0
     }
 
+    // MARK: - [Amadeus §4.4] Immutable Lower Stage (40% + 20pt chin-aligned feather + keyboard avoidance)
+
+    /// Fixed height for the immutable Amadeus lower transcript container:
+    /// `40% + lowerStageExtraLiftPoints` (20pt, placing the top feather band across
+    /// Kurisu's chin while yielding extra reading room), floored at
+    /// `minCollapsedStageHeight` / composer clearance and capped at `amadeusStageHeight`.
+    var amadeusImmutableStageHeight: CGFloat? {
+        guard amadeusStageHeight > 0 else { return nil }
+        let minReadableHeight = max(
+            AmadeusStageLayoutConfig.minCollapsedStageHeight,
+            inputBarHeight + floatingBarHeight + 56
+        )
+        let desiredHeight = amadeusStageHeight * AmadeusStageLayoutConfig.lowerTextRatio
+            + AmadeusStageLayoutConfig.lowerStageExtraLiftPoints
+        return min(amadeusStageHeight, max(desiredHeight, minReadableHeight))
+    }
+
+    /// True when a docked software keyboard is visibly raising the foreground stage
+    /// above the hardware bottom safe area (`UIWindow.safeAreaInsets.bottom`).
+    var isAmadeusKeyboardCoveringBottom: Bool {
+        guard amadeusStageMaxY > 0 else { return false }
+        let metrics = AmadeusStageLayoutConfig.activeKeyWindowMetrics()
+        guard metrics.bounds.height > 0 else { return false }
+        let bottomGap = metrics.bounds.maxY - amadeusStageMaxY
+        return bottomGap > metrics.hardwareBottomSafeArea + 4
+    }
+
+    /// Hardware bottom safe-area penetration (e.g. `34pt` Home Indicator band on Face ID
+    /// iPhones) applied ONLY to the Amadeus message list when the keyboard is hidden;
+    /// drops immediately to `0pt` when the keyboard is covering the bottom edge.
+    var amadeusCollapsedBottomPenetration: CGFloat {
+        guard isLive2DBackgroundActive, !isAmadeusKeyboardCoveringBottom else { return 0 }
+        return AmadeusStageLayoutConfig.activeKeyWindowMetrics().hardwareBottomSafeArea
+    }
+
+    /// Full-screen normalized Y coordinate (`0…1`) where `AmadeusBackdropScrimView`
+    /// places its upper split edge:
+    /// - Keyboard closed: pinned at `restingScrimSplitRatio` (`0.58`, matching the
+    ///   +20pt chin-aligned list feather end `~508pt / 874pt`, identical to static `scrimStops`).
+    /// - Keyboard open: rises smoothly with `.easeOut` to track the live top edge
+    ///   (`(amadeusStageMaxY - stageHeight) / windowHeight`).
+    var amadeusScrimSplitRatio: CGFloat {
+        guard isLive2DBackgroundActive,
+              isAmadeusKeyboardCoveringBottom,
+              let stageHeight = amadeusImmutableStageHeight,
+              amadeusStageMaxY > 0 else {
+            return AmadeusStageLayoutConfig.restingScrimSplitRatio
+        }
+        let windowHeight = AmadeusStageLayoutConfig.activeKeyWindowMetrics().bounds.height
+        guard windowHeight > 0 else { return AmadeusStageLayoutConfig.restingScrimSplitRatio }
+        let listTopGlobalY = max(0, amadeusStageMaxY - stageHeight)
+        return min(AmadeusStageLayoutConfig.restingScrimSplitRatio, listTopGlobalY / windowHeight)
+    }
+
+    /// Normalized top-feather location for the list mask: capped at
+    /// `stageListTopFeatherMaxPoints` (`24pt`) so the feather sits cleanly across
+    /// Kurisu's chin without washing out visible messages below it.
+    private var amadeusListTopFeatherLocation: CGFloat {
+        guard let stageHeight = amadeusImmutableStageHeight, stageHeight > 0 else {
+            return AmadeusStageLayoutConfig.stageListTopFeatherLocation
+        }
+        let totalMaskedHeight = stageHeight + amadeusCollapsedBottomPenetration
+        guard totalMaskedHeight > 0 else { return AmadeusStageLayoutConfig.stageListTopFeatherLocation }
+        return min(
+            AmadeusStageLayoutConfig.stageListTopFeatherLocation,
+            AmadeusStageLayoutConfig.stageListTopFeatherMaxPoints / totalMaskedHeight
+        )
+    }
+
+    /// Immutable lower transcript container of the Live2D stage (`40% + 20pt`
+    /// with top feather + smooth keyboard avoidance; no `.sheet` or drag handle).
+    ///
+    /// Hosted inside an independent `.overlay(alignment: .bottom)` on the elastic
+    /// foreground `Color.clear` anchor: its height is strictly pinned to
+    /// `amadeusImmutableStageHeight`, while the inner `CollectionViewMessageListV3`
+    /// + `.mask` penetrates downward by `amadeusCollapsedBottomPenetration`
+    /// (`34pt` closed, `0pt` keyboard open).
+    @ViewBuilder
+    var amadeusStageMessagesContainer: some View {
+        if isLive2DBackgroundActive {
+            messagesArea
+                .frame(maxWidth: .infinity)
+                .frame(height: amadeusImmutableStageHeight)
+                .animation(
+                    .easeOut(duration: AmadeusStageLayoutConfig.scrimKeyboardTransitionDuration),
+                    value: isAmadeusKeyboardCoveringBottom
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        } else {
+            messagesArea
+        }
+    }
+
+    /// The single-instance message list with its floating scroll / download buttons.
     var messagesArea: some View {
-        ZStack {
+        let onAmadeusStage = isLive2DBackgroundActive
+        return ZStack {
             CollectionViewMessageListV3(
                 vm: vm,
                 inputFocused: inputFocused,
@@ -74,8 +169,33 @@ extension AIChatView {
                 floatingBarHeight: floatingBarHeight,
                 inputBarHeight: inputBarHeight,
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
-                composerLiveHeight: composerLiveHeight
+                composerLiveHeight: composerLiveHeight,
+                forceDarkAppearance: onAmadeusStage,
+                suppressExtraTopInset: onAmadeusStage,
+                amadeusPullBarTopClearance: onAmadeusStage ? AmadeusStageLayoutConfig.stageListTopFeatherClearance : 0,
+                // Lower stage is strictly immutable; no pull-to-expand gestures.
+                onPullDownAtTop: nil,
+                onPullUpAtBottom: nil,
+                ownsViewModelState: true
             )
+            .mask {
+                if onAmadeusStage {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black, location: amadeusListTopFeatherLocation),
+                            .init(color: .black, location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    Color.black
+                        .ignoresSafeArea(.container, edges: .bottom)
+                }
+            }
+            .padding(.bottom, onAmadeusStage ? -amadeusCollapsedBottomPenetration : 0)
+            .ignoresSafeArea(.container, edges: onAmadeusStage ? [] : .bottom)
             // Empty/loading overlay for tap-to-dismiss-keyboard.
             // Placed BEFORE the directory timeline in the ZStack so the
             // timeline can sit on top and receive its own taps (folder-card
@@ -97,7 +217,8 @@ extension AIChatView {
             if vm.sessionId == nil
                 && vm.messages.isEmpty
                 && !vm.isLoadingSession
-                && (totalSessionCount ?? Int.max) == 0 {
+                && (totalSessionCount ?? Int.max) == 0
+                && !(onAmadeusStage && !isAmadeusLowerMaskRevealed) {
                 EmptyChatDirectoryTimeline(onBrowse: { showFileBrowser = true })
                     .padding(.horizontal, 24)
             }
@@ -182,7 +303,7 @@ extension AIChatView {
     var floatingToolPreview: some View {
         let allToolBlocks = vm.messages
             .filter { $0.role == .assistant && !$0.isCompactedHistory }
-            .flatMap { $0.blocks.filter { $0.toolStatus != nil } }
+            .flatMap { $0.blocks.filter(isVisibleInFloatingToolBar) }
         if !allToolBlocks.isEmpty {
             // [T-ios-crash-objectdestroy-composer-uaf] Capture `vm` itself, not
             // `self`: these closures are stored in FloatingToolBar, and a
@@ -195,7 +316,9 @@ extension AIChatView {
                 vm.resumeFromBrowserTakeover()
             })
                 .frame(maxWidth: maxContentWidth)
-                .padding(.horizontal, 12)
+                // Match `inputBar` outer horizontal padding (24pt) so the tool
+                // bar capsule aligns 1:1 with the glass input bar below it.
+                .padding(.horizontal, AmadeusStageLayoutConfig.capsuleOuterHorizontalPadding)
                 // [T-ios-geometry-observer-crash] onGeometryChange replaces the
                 // GeometryReader+onAppear+onChange scaffold: writing state from
                 // onChange(of: geo.*) inside the geometry-observer path re-drives
@@ -208,7 +331,9 @@ extension AIChatView {
                     floatingBarHeight = newH
                 }
                 .onDisappear {
-                    floatingBarHeight = 0
+                    if !hasAnyToolBlocks {
+                        floatingBarHeight = 0
+                    }
                 }
         }
     }
@@ -216,8 +341,14 @@ extension AIChatView {
     /// Whether the floating tool preview is visible.
     private var hasAnyToolBlocks: Bool {
         vm.messages.contains(where: {
-            $0.role == .assistant && !$0.isCompactedHistory && $0.blocks.contains { $0.toolStatus != nil }
+            $0.role == .assistant && !$0.isCompactedHistory && $0.blocks.contains(where: isVisibleInFloatingToolBar)
         })
+    }
+
+    private func isVisibleInFloatingToolBar(_ block: AssistantBlock) -> Bool {
+        guard block.toolStatus != nil else { return false }
+        if case .amadeusPerformTool = block.kind { return false }
+        return true
     }
 
     // MARK: - Floating Speech Button

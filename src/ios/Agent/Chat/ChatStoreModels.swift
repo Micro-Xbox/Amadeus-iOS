@@ -480,6 +480,12 @@ struct RawMessage: Identifiable, Codable, Hashable {
     /// set so old and new persisted bridges are both recognized. Prefix-match
     /// (not equality) tolerates trailing-whitespace / normalization drift from
     /// DB round-trips.
+    /// [Amadeus] Same-Hop Fallback bridge written after an accepted final
+    /// `amadeus_perform` completes in the same hop as visible Kurisu text so
+    /// Anthropic/OpenAI alternating tool-result invariants stay valid without
+    /// rendering an extra assistant bubble.
+    static let amadeusPerformanceBridgeText = "[amadeus_perform completed]"
+
     static let internalBridgeTexts: [String] = [
         internalBridgeText,
         // [T-scheduled-preempt] Bridge before a scheduled fire inserted between
@@ -487,6 +493,8 @@ struct RawMessage: Identifiable, Codable, Hashable {
         scheduledInsertBridgeText,
         // Pre-d2e111e9 wording.
         "(Interrupted mid-task to handle your new message. Will return to the prior task after.)",
+        // [Amadeus] Same-Hop Fallback internal assistant bridge after tool_result.
+        amadeusPerformanceBridgeText,
     ]
 
     /// [T-scheduled-preempt] The assistant-side bridge older builds wrote when

@@ -27,7 +27,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PROJ="$REPO/src/ios/Minis.xcodeproj"
+PROJ="$REPO/src/ios/Amadeus.xcodeproj"
 DD="${MINIS_UNITTEST_DERIVED_DATA:-$REPO/build/DerivedData-unittests}"
 TOOLS="$REPO/scripts/ios-unit-tests"
 HOST_ID="com.openminis.MinisTestHost"
@@ -60,8 +60,8 @@ if [ "$XCTEST" = 1 ]; then
   [ -n "$MAC_ID" ] || fail "no 'My Mac (Designed for iPad)' destination for MinisUnitTests"
 
   if [ "$SKIP_BUILD" = 0 ]; then
-    step "build Minis (Debug) for Minis.debug.dylib - build only, never run"
-    xcodebuild build -project "$PROJ" -scheme Minis -configuration Debug -destination 'generic/platform=iOS' \
+    step "build Amadeus (Debug) for Amadeus.debug.dylib - build only, never run"
+    xcodebuild build -project "$PROJ" -scheme Amadeus -configuration Debug -destination 'generic/platform=iOS' \
       -derivedDataPath "$DD" > "$OUT/build-app.log" 2>&1 || { tail -30 "$OUT/build-app.log"; fail "app build ($OUT/build-app.log)"; }
     step "build MinisTestHost + MinisTests"
     rm -f "$DD"/Build/Products/*.xctestrun
@@ -76,7 +76,7 @@ if [ "$XCTEST" = 1 ]; then
   HOST_APP="$DD/Build/Products/Debug-iphoneos/MinisTestHost.app"
   [ "$(plutil -extract CFBundleIdentifier raw "$HOST_APP/Info.plist")" = "$HOST_ID" ] || fail "test host bundle id is not $HOST_ID"
   plutil -p "$XCTESTRUN" | grep -q "\"TestHostBundleIdentifier\" => \"$HOST_ID\"" || fail ".xctestrun test host is not $HOST_ID"
-  if plutil -p "$XCTESTRUN" | grep -qE 'com\.openminis\.app|/Minis\.app'; then fail ".xctestrun names the real app"; fi
+  if plutil -p "$XCTESTRUN" | grep -qE 'com\.openminis\.app|/(Minis|Amadeus)\.app'; then fail ".xctestrun names the real app"; fi
   ENT=$(codesign -d --entitlements :- "$HOST_APP" 2>/dev/null | plutil -convert json -o - - 2>/dev/null || echo '{}')
   KEYS=$(python3 -c 'import json,sys; print(" ".join(sorted(json.loads(sys.argv[1]).keys())))' "$ENT")
   [ "$KEYS" = "application-identifier com.apple.developer.team-identifier get-task-allow" ] \

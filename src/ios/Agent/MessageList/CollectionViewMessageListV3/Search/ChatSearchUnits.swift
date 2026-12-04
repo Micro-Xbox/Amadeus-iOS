@@ -44,6 +44,8 @@ enum ChatSearchDisplayText {
     /// call's own summary, else the model's tool title, else the command /
     /// file / action.
     static func toolCapsule(_ block: AssistantBlock) -> String {
+        if case .ragTool = block.kind { return RAGTool.title }
+        if case .amadeusPerformTool = block.kind { return "" }
         if let control = HelperBlockInfo.controlSummary(block) { return control }
         if let summary = block.toolSummary, !summary.isEmpty { return summary }
         return block.toolDescription
@@ -116,7 +118,7 @@ enum ChatSearchDisplayText {
                 let a = r.answer.joined(separator: ", ")
                 return a.isEmpty ? nil : a
             case .delegated:
-                return results.count > 1 ? AppLocalized("Left to Minis") : nil
+                return results.count > 1 ? AppLocalized("Left to Amadeus") : nil
             case .denied:
                 let n = r.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 return n.isEmpty ? nil : n
@@ -187,6 +189,8 @@ enum ChatSearchUnitBuilder {
                     let bid = block.id
                     switch block.kind {
                     case .thinking:
+                        continue
+                    case .amadeusPerformTool:
                         continue
                     case .text:
                         guard !block.content.isEmpty else { continue }

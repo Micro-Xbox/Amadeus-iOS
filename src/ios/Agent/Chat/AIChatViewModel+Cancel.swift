@@ -143,6 +143,7 @@ extension AIChatViewModel {
             self?.dumpQueueSnapshot("stop-AFTER+500ms")
         }
         isSuspended = false
+        AmadeusSpeechService.shared.stopIfOwnedBy(sessionId: sessionId)
         if let sid = sessionId {
             SessionConcurrencyManager.shared.cancelWait(sessionId: sid)
             // [T-sub-agents-busy] Stop means stop everything this conversation

@@ -1,11 +1,8 @@
-# Building Minis
+# Building Amadeus-iOS (OpenMinis Fork)
 
-Minis ships a full Linux sandbox inside the app, so a first build is not just
-"open the project and press Run": the native dependencies (iSH on iOS, PRoot on
-Android, FFmpeg, LAME) and the Alpine rootfs are **built from source by the
-scripts in `deps/`**, not committed as binaries. Budget ~30–60 minutes for the
-first build; afterwards the artifacts are cached on disk and normal builds are
-fast.
+Amadeus-iOS builds on the upstream OpenMinis iOS Agent runtime and ships a full Linux sandbox inside the app, so a first build is not just "open the project and press Run": the native dependencies (iSH on iOS, PRoot on Android, FFmpeg, LAME, rclone) and the Alpine rootfs are **built from source by the scripts in `deps/`**, not committed as binaries. Budget ~30–60 minutes for the first build; afterwards the artifacts are cached on disk and normal builds are fast.
+
+Zero proprietary asset packs (`.gsvbundle`, `AmadeusRAG`, Live2D models, or Cubism Core) are required to compile or run the app. All three packs can be hot-imported later from the in-app **Settings** screen.
 
 Read the section for your platform end to end before starting — the steps are
 ordered by dependency, and skipping one produces confusing link errors later.
@@ -18,8 +15,8 @@ Clone with submodules — the iSH and PRoot forks are submodules, and a clone
 without them will fail at the native build step:
 
 ```sh
-git clone --recurse-submodules https://github.com/OpenMinis/OpenMinis.git
-cd OpenMinis
+git clone --recurse-submodules https://github.com/Tina-KameHame/Amadeus-iOS.git
+cd Amadeus-iOS
 
 # Already cloned without --recurse-submodules?
 git submodule update --init --recursive
@@ -38,6 +35,9 @@ Copy the templates before building:
 ```sh
 cp src/ios/Configs/ProviderCustomization.xcconfig.example \
    src/ios/Configs/ProviderCustomization.xcconfig
+
+cp src/ios/Local.xcconfig.example \
+   src/ios/Local.xcconfig
 
 cp src/android/app/provider-customization.properties.example \
    src/android/app/provider-customization.properties
@@ -76,7 +76,7 @@ without setting this.
 | Tool | Version / notes |
 |---|---|
 | macOS | Apple Silicon strongly recommended (see the simulator note below) |
-| Xcode | With the iOS SDK; the project targets **iOS 26.2** and **Swift 6.0** |
+| Xcode | With the iOS SDK; the `Amadeus` app target deploys to **iOS 18.0+** and **Swift 6.0** |
 | Metal Toolchain | `xcodebuild -downloadComponent MetalToolchain` — recent Xcode ships it as a separate component |
 | Homebrew packages | `brew install ninja llvm libarchive pkg-config` |
 | Python 3 + Meson | `pip3 install meson` |
@@ -122,20 +122,37 @@ The Xcode project references `deps/libs/`, `deps/include/`, `deps/frameworks/`
 and `deps/resources/` relative to the project, so nothing needs to be copied
 by hand.
 
-### 2. Build the app
+### 2. Configure signing (`Local.xcconfig`) and build the app
+
+This repository ships neutral open-source defaults in `src/ios/Configs/AmadeusBase.xcconfig`:
+
+- `APP_BUNDLE_ID = org.amadeus.ios.local`
+- `APP_GROUP_ID = group.$(APP_BUNDLE_ID)`
+- `FILE_PROVIDER_DOMAIN_ID = $(APP_BUNDLE_ID).files`
+- `DEVELOPMENT_TEAM =` (empty)
+
+All targets (`Amadeus`, `MinisShare`, `MinisFileProvider`, `AgentWidgetExtension`, `MinisTests`, `MinisUITests`), all 4 `.entitlements` files, all 4 `Info.plist` files, and `src/ios/Shared/AppIdentifiers.swift` derive from those build settings automatically.
+
+For device signing, copy the gitignored local override template and set your own Apple Developer Team ID and unique reverse-DNS Bundle ID:
 
 ```sh
-open src/ios/Minis.xcodeproj
+cp src/ios/Local.xcconfig.example src/ios/Local.xcconfig
 ```
 
-Select the **Minis** scheme and build. For a device build, set your own team
-under *Signing & Capabilities* — the project ships with an empty
-`DEVELOPMENT_TEAM`.
+`src/ios/Minis.entitlements` omits iCloud, NFC Tag Reading, WeatherKit, and Push Notifications for Personal Team signing, and `MinisLocalOnly = YES` in `src/ios/Info.plist` keeps those optional cloud services disabled while retaining App Groups, HealthKit, HomeKit, and local notifications.
 
-From the command line:
+Open the Xcode project and select the **Amadeus** scheme:
 
 ```sh
-xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+open src/ios/Amadeus.xcodeproj
+```
+
+Swift Package Manager automatically fetches [`gsv-apple`](https://github.com/Tina-KameHame/gsv-apple) (`upToNextMinorVersion` `0.1.0`) along with its precompiled `OpenJTalk.xcframework` binary target.
+
+From the command line (unsigned zero-asset verification build):
+
+```sh
+xcodebuild -project src/ios/Amadeus.xcodeproj -scheme Amadeus \
            -configuration Debug -destination 'generic/platform=iOS' \
            CODE_SIGNING_ALLOWED=NO build
 ```
@@ -146,9 +163,43 @@ xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
 > for 'iOS'` (or a missing-symbol error for x86_64 on Intel Macs). Build for a
 > device destination, or rebuild the native deps for the simulator SDK.
 
+### 3. Preparing & hot-importing optional external packs
+
+Amadeus-iOS launches out of the box with the bare procedural WebGL grid/digit-wall backdrop (`src/ios/Resources/WebResources/`). You can prepare and import any combination of the three optional asset packs into the app via **Settings** (each pack is staged, validated, and promoted atomically under `Documents/AmadeusPacks/` with iCloud backup exclusion):
+
+1. **Voice Pack (`.gsvbundle`)** — exported with [`gsv-apple`](https://github.com/Tina-KameHame/gsv-apple):
+   - Use `gsv-apple export` on macOS to export your Core ML GPT-SoVITS voice bundle (automatically packages `bundle_manifest.json`, `.mlmodelc` artifacts, multi-voice prompts, and OpenJTalk dictionary, enforcing $P_{\text{safe}} \ge 16$).
+   - Copy the `.gsvbundle` folder to your iPhone's **Files** app and import via **Settings → Amadeus → 语音包（`.gsvbundle`）→ 导入**.
+2. **RAG Knowledge Pack (`AmadeusRAG`)**:
+   - **Quickest path (ready-to-import sanitized pack)**: Download `AmadeusRAG-Sanitized-v1.zip` from [**GitHub Releases (`rag-pack-v1`)**](https://github.com/Tina-KameHame/Amadeus-iOS/releases/tag/rag-pack-v1) (MIT `intfloat/multilingual-e5-small` precompiled `E5SmallFP32.mlmodelc` + sanitized pure-Chinese summaries, zero verbatim VN lines), unzip it into your iPhone's **Files** app, and import the `AmadeusRAG-Sanitized` folder via **Settings → RAG → RAG 知识包 → 导入**.
+   - **Custom character pack (fresh clone)**: Download `intfloat/multilingual-e5-small` and convert to Core ML (`python3 Amadeus_RAG/scripts/embedding_model.py --download && python3 Amadeus_RAG/scripts/convert_e5_coreml.py`), then run:
+     ```sh
+     python3 Amadeus_RAG/scripts/export_ios_resources.py \
+       --mode custom \
+       --input-jsonl <your-chunks.jsonl> \
+       --output <dest>/AmadeusRAG-Custom
+     ```
+     On fresh clones, `export_ios_resources.py` automatically exports the Swift-compatible `tokenizer.json` and `tokenizer_config.json` from the cached E5 model and compiles `E5SmallFP32.mlmodelc` with SHA-256 `compiled_model_files` verification. Copy `<dest>/AmadeusRAG-Custom` to your iPhone's **Files** app and import via **Settings → RAG → RAG 知识包 → 导入**.
+3. **Live2D Character Pack (`AmadeusLive2D`)**:
+   - Obtain `live2dcubismcore.min.js` directly from Live2D Inc.'s official Cubism SDK for Web distribution (proprietary license; not redistributed in this repo).
+   - Place `live2dcubismcore.min.js` and your Cubism 4 `model/*.model3.json` (plus all `.moc3`, textures, physics, expressions, and motions referenced by `FileReferences`) inside a single folder.
+   - Copy the folder to your iPhone's **Files** app and import via **Settings → Amadeus → Live2D 角色包 → 导入** (the importer validates canonical containment and automatically repairs under-counted `.motion3.json` `Meta.TotalSegmentCount` values).
+
+### 4. Rebuilding the bare WebScene shell & customizing App Icons
+
+- **Rebuilding `src/ios/Resources/WebResources/`** (only needed if you edit `Amadeus_Speech_Live2D/live2ddemo/WebScene/`):
+  ```sh
+  cd Amadeus_Speech_Live2D/live2ddemo/WebScene
+  npm ci
+  npm run test
+  ./scripts/sync-web.sh
+  ```
+  `sync-web.sh` excludes `local/` and asserts zero `live2dcubismcore.min.js` or `.moc3` files are copied into `src/ios/Resources/WebResources/`.
+- **Custom App Icons**: The repository ships an original pure-geometric minimal `"A"` monogram icon set (`src/ios/AppIcon*.icon/`, `src/ios/Assets.xcassets/AppIcon.appiconset/Icon-1024*.png`, and `src/ios/Resources/AlternateIcons/AppIcon-{Light,Dark}.png`). To substitute your own artwork locally, replace those SVGs/PNGs before archiving.
+
 ### Targets
 
-`Minis` (app), `MinisShare` (share extension), `AgentWidgetExtension`,
+`Amadeus` (app), `MinisShare` (share extension), `AgentWidgetExtension`,
 `MinisFileProvider`, plus `MinisTests` / `MinisUITests`.
 
 ---
@@ -250,7 +301,20 @@ the simulator note above.
 `build_ffmpeg.sh`. Rerun both in order.
 
 **iOS: `There is no XCFramework found at '…/deps/frameworks/Rclone.xcframework'`**
-— rclone was not built. Run `./deps/build_rclone_ios.sh`.
+— run `./deps/build_rclone_ios.sh` from this checkout and wait for its final
+`==> …/deps/frameworks/Rclone.xcframework` output. Installing Go alone does not
+produce the framework. Check that `Info.plist`, `ios-arm64/librclone.a`, and
+`ios-arm64-simulator/librclone.a` exist inside that directory. If they are
+already present, compare the absolute path in the error with this checkout;
+an error from before the script finished can remain in Xcode's Issue
+navigator. Use Product → Clean Build Folder, then build again. The framework
+is a local build artifact and is not restored by switching Git branches.
+
+**iOS: Personal Team signing reports Push Notifications / `aps-environment`**
+— this local checkout removes the APNs entitlement and remote-notification
+background mode. Ensure the Minis target uses `Minis.entitlements` for the
+active build configuration, then build again. Do not enable Push Notifications
+in Signing & Capabilities for this local configuration.
 
 **iOS: `cannot execute tool 'metal' due to missing Metal Toolchain`** in the
 FFmpeg build log, or the `yadif_videotoolbox` filter is absent — install it with

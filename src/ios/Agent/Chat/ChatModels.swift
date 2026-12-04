@@ -197,9 +197,14 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// indicator — content produced two rounds ago says nothing about whether
     /// THIS round has started producing.
     var shouldShowTypingIndicator: Bool {
-        if blocks.isEmpty { return true }
+        let hasVisibleBlock = blocks.contains {
+            if case .amadeusPerformTool = $0.kind { return false }
+            return true
+        }
+        if !hasVisibleBlock { return true }
         guard isAwaitingModelResponse else { return false }
         return !blocks.contains { block in
+            if case .amadeusPerformTool = block.kind { return false }
             switch block.toolStatus {
             case .streaming, .running: return true
             default: return false
@@ -673,6 +678,10 @@ final class AssistantBlock: Identifiable, ObservableObject {
         case .readImageTool(let path):
             let name = (path as NSString).lastPathComponent
             return (!path.isEmpty && name != "/" && name.contains(".")) ? name : "Read image"
+        case .ragTool:
+            return RAGTool.title
+        case .amadeusPerformTool:
+            return ""
         case .memoryTool(let action):
             return action.isEmpty ? "Memory" : action
         case .info:
@@ -691,6 +700,8 @@ enum AssistantBlockKind: Equatable {
     case browserTool(action: String)
     case readImageTool(path: String)
     case memoryTool(action: String)
+    case ragTool
+    case amadeusPerformTool
     /// [T-p1-delegate-task] A `delegate_task` call: `title` is the helper's
     /// tool_title. The block's content is a live progress line while the
     /// helper runs and the result JSON afterwards.
@@ -714,6 +725,8 @@ enum ToolDisplayTitle {
         switch name {
         case UserAskTool.name: return AppLocalized("Question for you")
         case SubAgentDefinition.toolName: return AppLocalized("Agent")
+        case "search_vn_knowledge": return "RAG 记忆检索"
+        case "amadeus_perform": return nil
         default: return nil
         }
     }

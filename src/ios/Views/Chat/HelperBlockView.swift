@@ -358,6 +358,7 @@ enum HelperAccent {
     /// Only for display. Every lookup (icons, matching) keeps using the raw
     /// name — this is the last step before the text reaches a label.
     static func displayName(forTool name: String) -> String {
+        if name == RAGTool.name { return RAGTool.title }
         let spaced = name.replacingOccurrences(of: "_", with: " ")
                          .replacingOccurrences(of: "-", with: " ")
         guard let first = spaced.first else { return spaced }
@@ -374,6 +375,7 @@ enum HelperAccent {
         case "file_edit", "edit_file": return "square.and.pencil"
         case "browser_use": return "globe"
         case "read_image": return "photo"
+        case RAGTool.name: return "brain"
         case "memory": return "brain.head.profile"
         case SubAgentDefinition.toolName: return glyph
         case "web_search": return "magnifyingglass"

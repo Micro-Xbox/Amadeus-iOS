@@ -202,7 +202,7 @@ let ctl = read("Agent/Chat/AlwaysOnController.swift")
 let mon = read("Agent/Chat/UserActivityMonitor.swift")
 let chat = chatViewSource()
 let app = read("MinisApp.swift")
-let pbx = read("Minis.xcodeproj/project.pbxproj")
+let pbx = read("Amadeus.xcodeproj/project.pbxproj")
 
 print("\n▶️  5. activity monitoring never interferes with gestures")
 check("never cancels or delays touches",

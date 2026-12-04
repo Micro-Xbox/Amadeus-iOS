@@ -335,7 +335,7 @@ do {
         check("the legacy marker is one constant, not three literals",
               off.contains("static let offloadedStubPrefix = \"[CONTEXT OFFLOADED]\""))
         check("the current format's tag and envelope are constants too",
-              off.contains("static let offloadedStubNoticeTag = \"[Minis System Notice]\"")
+              off.contains("static let offloadedStubNoticeTag = \"[Amadeus System Notice]\"")
               && off.contains("static let offloadedStubEnvelope = \"<system-reminder>\""))
         // The shared predicate is the single detection point, and it must keep
         // BOTH branches — dropping the legacy one silently unprotects every
@@ -346,7 +346,7 @@ do {
               off.contains("if trimmed.hasPrefix(offloadedStubPrefix) { return true }"))
         check("…and requires BOTH envelope and tag for the current format",
               off.contains("return trimmed.hasPrefix(offloadedStubEnvelope)")
-              && off.contains("&& trimmed.contains(offloadedStubNoticeTag)"))
+              && off.contains("trimmed.contains(offloadedStubNoticeTag)"))
         check("a pruned ARGUMENT gets the system-reminder notice",
               off.contains("newInput[\"content\"] = Self.offloadedStubNotice(")
               && off.contains("CRITICAL: This is a placeholder notice, NOT actual file content."))

@@ -273,6 +273,7 @@ extension AIChatViewModel {
             if let pid = await self.persistAgentMessage(queueAgentMsg, pastedParts: drainPastedParts), qIdx < self.agentHistory.count {
                 self.agentHistory[qIdx].dbMessageId = pid
             }
+            self.beginRAGTurn(chatMessageID: self.messages.last(where: { $0.role == .user && !$0.isQueued })?.id)
 
             do {
                 try await self.runAgentLoop()
@@ -464,6 +465,7 @@ extension AIChatViewModel {
         if let pid = await persistAgentMessage(queueMsg, snapshots: [:], pastedParts: qPastedParts), queueIdx < agentHistory.count {
             agentHistory[queueIdx].dbMessageId = pid
         }
+        beginRAGTurn(chatMessageID: messages.last(where: { $0.role == .user && !$0.isQueued })?.id)
         // Cache markdown on the completed assistant message before starting a new one
         if msgIdx < messages.count {
             for i in messages[msgIdx].blocks.indices {

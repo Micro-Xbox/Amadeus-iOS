@@ -69,7 +69,7 @@ let cell = src("Views/Chat/AgentCallbackCellView.swift")
 let chat = chatViewSource()
 let registry = src("Agent/Jobs/AgentJobRegistry.swift")
 let store = chatStoreSource()
-let pbx = src("Minis.xcodeproj/project.pbxproj")
+let pbx = src("Amadeus.xcodeproj/project.pbxproj")
 let catalog = src("Localizable.xcstrings")
 check("sources found", !page.isEmpty && !cell.isEmpty && !chat.isEmpty && !registry.isEmpty && !store.isEmpty)
 

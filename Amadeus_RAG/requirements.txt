@@ -1,0 +1,5 @@
+# macOS ARM64 / Python 3.12. Full resolved versions: requirements.lock.txt.
+sentence-transformers==6.2.0
+transformers==5.20.2
+torch==2.14.1
+numpy==2.5.4

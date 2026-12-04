@@ -1,0 +1,14 @@
+# 依赖与构建产物
+WebScene/node_modules/
+WebScene/dist/
+
+# 角色素材与官方运行库：只记录准备步骤，不随仓库分发
+LocalAssets/
+WebScene/public/local/
+
+# Xcode / 系统文件
+iOS/build/
+iOS/DerivedData/
+**/xcuserdata/
+.DS_Store
+*.log

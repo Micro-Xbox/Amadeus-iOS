@@ -60,7 +60,7 @@ let model = source("Agent/Jobs/ScheduledTargetDelivery.swift")
 let bridge = source("NativeOffloads/ScheduledOffloadBridge.swift")
 let cli = source("NativeOffloads/ScheduledOffload.m")
 let vm = chatViewModelSource()
-let pbx = source("Minis.xcodeproj/project.pbxproj")
+let pbx = source("Amadeus.xcodeproj/project.pbxproj")
 
 // MARK: - A. Compiled
 

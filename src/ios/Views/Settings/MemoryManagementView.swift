@@ -105,7 +105,7 @@ struct MemoryManagementView: View {
 
     /// Force sync needs iOS 17 (`forceSyncMemory`); on iOS 16 the menu stays hidden.
     private var showsForceSync: Bool {
-        guard #available(iOS 17.0, *) else { return false }
+        guard SyncV2Bootstrap.isCloudAvailable, #available(iOS 17.0, *) else { return false }
         return iCloudSyncEnabled
     }
 

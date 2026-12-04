@@ -49,9 +49,21 @@ struct NavTitleFrameModifier: ViewModifier {
     }
 }
 
+private struct AmadeusBackgroundActiveKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var amadeusBackgroundActive: Bool {
+        get { self[AmadeusBackgroundActiveKey.self] }
+        set { self[AmadeusBackgroundActiveKey.self] = newValue }
+    }
+}
+
 // [T-agent-transcript-navbar] Shared with HelperTranscriptPage; logic unchanged.
 struct NavBarStyleModifier: ViewModifier {
     @Binding var topSafeAreaInset: CGFloat
+    @Environment(\.amadeusBackgroundActive) private var isAmadeusBackgroundActive
 
     /// [T-agent-transcript-navbar-lost] When false, the iOS 16-18 branch skips
     /// the safe-area measuring overlay entirely.
@@ -91,12 +103,14 @@ struct NavBarStyleModifier: ViewModifier {
                 // scrollEdgeEffectHidden is a no-op for it; what does the work
                 // here is toolbarBackground. No change needed in
                 // MessageListViewController.
-                .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
+                .modifier(MacOS27OpaqueNavigationBar(background: isAmadeusBackgroundActive ? Color(white: 19 / 255).opacity(0.72) : ChatColors.background))
+                .toolbarColorScheme(isAmadeusBackgroundActive ? .dark : nil, for: .navigationBar)
         } else {
             // iOS 16–18: opaque navbar background
             content
-                .toolbarBackground(ChatColors.background, for: .navigationBar)
+                .toolbarBackground(isAmadeusBackgroundActive ? Color(white: 19 / 255).opacity(0.45) : ChatColors.background, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(isAmadeusBackgroundActive ? .dark : nil, for: .navigationBar)
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
                         // [T-ios-geometry-observer-crash] onGeometryChange

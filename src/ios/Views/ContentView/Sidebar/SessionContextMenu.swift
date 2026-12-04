@@ -125,10 +125,13 @@ struct SessionContextMenu: View, Equatable {
             Label("Select", systemImage: "checkmark.circle")
         }
         Button {
-            let title = (key.title ?? "Untitled").prefix(60)
-            let subject = "Content Report: \(title)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-            let msgBody = "Session: \(key.sid)\n\nPlease describe the issue:\n".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-            if let url = URL(string: "mailto:dev@openminis.app?subject=\(subject)&body=\(msgBody)") {
+            let title = String((key.title ?? "Untitled").prefix(60))
+            var components = URLComponents(string: "https://github.com/Tina-KameHame/Amadeus-iOS/issues/new")
+            components?.queryItems = [
+                URLQueryItem(name: "title", value: "[Report] \(title)"),
+                URLQueryItem(name: "body", value: "Session: \(key.sid)\n\nPlease describe the issue:\n"),
+            ]
+            if let url = components?.url {
                 UIApplication.shared.open(url)
             }
         } label: {

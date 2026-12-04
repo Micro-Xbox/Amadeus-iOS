@@ -45,6 +45,17 @@ extension CollectionViewMessageListV3 {
         var onRevertCompact: (() -> Void)?
         var onForceSync: (() -> Void)?
         var onShareMessages: ((UUID) -> Void)?
+        var onPullDownAtTop: (() -> Void)?
+        var onPullUpAtBottom: (() -> Void)?
+        var overscrollSheetToggleConsumed: Bool = false
+        /// [Amadeus §4.4] Whether THIS list instance owns the view model's
+        /// scroll state (`isNearBottom` / `isAtFirstTurn` /
+        /// `contentOffsetYSignal`) and its single-slot callbacks
+        /// (`captureViewportSnapshot`, `onStreamingUIUpdatesResumed`). False
+        /// only for the passive Live2D-stage list kept on screen underneath
+        /// the native transcript sheet while that sheet slides in or out —
+        /// two lists then exist briefly and only one may drive the vm.
+        var ownsViewModelState: Bool = true
         var maxContentWidth: CGFloat = 0
         var lastInputFocused: Bool = false
 

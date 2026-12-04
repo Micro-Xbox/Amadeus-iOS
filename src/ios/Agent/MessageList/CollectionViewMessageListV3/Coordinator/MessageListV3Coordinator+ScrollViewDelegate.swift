@@ -64,6 +64,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // should re-anchor to wherever the user landed, not continue the old
             // sequence.
             lastJumpedUserId = nil
+            overscrollSheetToggleConsumed = false
             viewController?.messageListLayout?.deferSelfSizing = true
             vm?.setStreamingUIUpdatesSuspended(true)
         }
@@ -202,6 +203,21 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             lastDidScrollOffsetY = offsetY
 
+            if scrollView.isDragging, !overscrollSheetToggleConsumed, scrollView.bounds.height > 0 {
+                let topEdge = -scrollView.adjustedContentInset.top
+                let maxOffsetY = max(
+                    topEdge,
+                    scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
+                )
+                if let onPullDownAtTop, offsetY < topEdge - 48 {
+                    overscrollSheetToggleConsumed = true
+                    onPullDownAtTop()
+                } else if let onPullUpAtBottom, offsetY > maxOffsetY + 48 {
+                    overscrollSheetToggleConsumed = true
+                    onPullUpAtBottom()
+                }
+            }
+
             // [ScrollDecel] Detect dropped frames during the deceleration phase
             // (cheap: early-returns unless decelerating + frame gap exceeded).
             logDecelFrameIfSlow(scrollView)
@@ -215,7 +231,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 pos: scrollView.isDecelerating ? "decel" : (scrollView.isTracking ? "drag" : "idle"),
                 offset: scrollView.contentOffset.y)
             #endif
-            if let vm {
+            if ownsViewModelState, let vm {
                 // IMPORTANT: only write when the value actually changes.
                 // `isNearBottom` is `@Published`, and every write broadcasts
                 // `objectWillChange` to every SwiftUI view observing the VM —

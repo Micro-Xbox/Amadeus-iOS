@@ -34,11 +34,9 @@ extension AIChatView {
         let icon = Image(systemName: "plus")
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
-            .frame(width: 34, height: 34)
+            .frame(width: 28, height: 32)
+            .contentShape(Rectangle())
             .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
-            .background(ChatColors.inputIconBg)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
 
         if #available(iOS 17, *) {
             Menu {
@@ -60,13 +58,34 @@ extension AIChatView {
         }
     }
 
+    var inputInlineCapsuleRow: AnyView {
+        let row = HStack(alignment: .bottom, spacing: 6) {
+            // [Amadeus §4.4] ChatGPT-style capsule: `[ + ] [ text ] [ mic ] [ send ]`.
+            // No `/` button any more — typing `/` in the field still opens the
+            // slash menu (vm's input parser), so the room goes to the text/hint.
+            attachmentMenuButton
+                .padding(.bottom, 1)
+
+            composerInlineBody
+                .frame(maxWidth: .infinity)
+
+            HStack(spacing: 2) {
+                micButtonContainer
+                sendButton
+            }
+            .padding(.bottom, 1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        return AnyView(row)
+    }
+
     /// Bottom toolbar under the text field (+ / edit-exit / mic / send).
     /// Returns AnyView to keep `inputBar`'s generic type compact; SwiftUI
     /// runtime demangle chokes on deep nested types otherwise.
     var inputBottomRow: AnyView {
         let row = HStack(spacing: 12) {
             attachmentMenuButton
-            slashMenuButton
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
             // Mutually exclusive with editExitButton: while editing a past
@@ -82,11 +101,12 @@ extension AIChatView {
         return AnyView(row)
     }
 
-    /// [T-ios-de-voice-toolbar] Fixed controls in `inputBottomRow`: two 34pt
-    /// leading buttons, the 34pt mic and the 34pt send button, plus the four
-    /// 12pt HStack gaps between them. Everything left over is what the
-    /// read-aloud capsule may use.
-    private static let readAloudRowFixedWidth: CGFloat = 34 * 4 + 12 * 4
+    /// [T-ios-de-voice-toolbar] Fixed controls in `inputBottomRow`: the 28pt
+    /// leading `+` button, the 28pt mic and the 28pt send button, plus the
+    /// three 12pt HStack gaps between them (the `/` button was removed from the
+    /// composer, Amadeus §4.4). Everything left over is what the read-aloud
+    /// capsule may use.
+    private static let readAloudRowFixedWidth: CGFloat = 28 * 3 + 12 * 3
 
     /// Free width below which the toggle drops its text and becomes icon-only.
     ///
@@ -208,27 +228,6 @@ extension AIChatView {
                : AppLocalized("Off", comment: "VoiceOver value for the read-replies toggle when disabled")
         ))
         .accessibilityHint(Text("Toggles reading replies aloud", comment: "VoiceOver hint for the read-replies toggle"))
-    }
-
-    /// `/` button that opens the slash command menu.
-    private var slashMenuButton: some View {
-        Button {
-            if vm.showSlashMenu {
-                vm.dismissSlashMenu()
-            } else {
-                vm.showSlashMenuOverInput()
-                inputFocused = true
-            }
-        } label: {
-            Text("/")
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
-                .italic()
-                .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 34, height: 34)
-                .background(ChatColors.inputIconBg)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
-        }
     }
 
     /// "Exit Edit Mode" capsule shown while editing a past message.
@@ -376,6 +375,10 @@ extension AIChatView {
             .padding(.bottom, 10)
             return AnyView(waveform)
         }
+        return AnyView(composerBody(field: makeComposerTextField(), topPadding: topPadding))
+    }
+
+    private func makeComposerTextField(singleLinePlaceholder: Bool = false) -> PastableTextView {
         _ = returnKeyBehavior  // [T-send-longpress-return-mode] dependency, see declaration
         let field = PastableTextView(
             text: inputTextBinding,
@@ -401,7 +404,7 @@ extension AIChatView {
                 // Unlike the hints above, this one points at a Setting rather
                 // than an in-composer gesture, and so takes no soul name — the
                 // Return Key preference (Settings -> Appearance) is global.
-                AppLocalized("Minis can make the Return key send or insert a newline"),
+                AppLocalized("Amadeus can make the Return key send or insert a newline"),
             ],
             // [T-ios-composer-placeholder-rotation] Rotate on the very first
             // focus too, but only when there is already a conversation to
@@ -412,6 +415,7 @@ extension AIChatView {
             // [T-ios-context-usage-hint] One request per finished turn; the
             // Coordinator debounces and shows it for a few seconds.
             contextUsageHint: vm.contextUsageHint,
+            singleLinePlaceholder: singleLinePlaceholder,
             // [T-ios-crash-objectdestroy-composer-uaf] Every stored closure
             // below captures ONLY a class reference (`vm`, `composerActions`),
             // never this view. Passing `handleReturnKey` & co. (instance
@@ -452,7 +456,17 @@ extension AIChatView {
             // 120pt inside a taller box and the extra space would be dead.
             maxHeightOverride: composerTextHeight
         )
-        return AnyView(composerBody(field: field, topPadding: topPadding))
+        return field
+    }
+
+    private var composerInlineBody: some View {
+        composerSizingContainer(field: makeComposerTextField(singleLinePlaceholder: true))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 5)
+            .frame(minHeight: 32, alignment: .center)
+            .overlay(alignment: .top) {
+                if composerResizeEnabled { composerResizeHandle }
+            }
     }
 
     /// [T-ipad-composer-resize] Wraps the text field with its (optional) fixed
@@ -462,20 +476,23 @@ extension AIChatView {
     /// exclusive: fixedSize asks the view for its intrinsic height, which is
     /// exactly what we're overriding once the user has resized. So the two
     /// modes are separate branches rather than modifiers stacked on one view.
+    @ViewBuilder
+    private func composerSizingContainer(field: PastableTextView) -> some View {
+        if let height = composerTextHeight {
+            field.frame(height: height)
+        } else {
+            field.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private func composerBody(field: PastableTextView, topPadding: CGFloat) -> some View {
-        Group {
-            if let height = composerTextHeight {
-                field.frame(height: height)
-            } else {
-                field.fixedSize(horizontal: false, vertical: true)
+        composerSizingContainer(field: field)
+            .padding(.horizontal, 16)
+            .padding(.top, topPadding)
+            .padding(.bottom, 10)
+            .overlay(alignment: .top) {
+                if composerResizeEnabled { composerResizeHandle }
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, topPadding)
-        .padding(.bottom, 10)
-        .overlay(alignment: .top) {
-            if composerResizeEnabled { composerResizeHandle }
-        }
     }
 
     /// The grab affordance. Dragging UP makes the composer taller, so the drag

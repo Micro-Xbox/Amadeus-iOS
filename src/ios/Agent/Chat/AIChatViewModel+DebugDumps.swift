@@ -131,6 +131,8 @@ extension AIChatViewModel {
                 case .fileEditTool: return "fileEdit"
                 case .browserTool: return "browser"
                 case .readImageTool: return "readImage"
+                case .ragTool: return RAGTool.name
+                case .amadeusPerformTool: return AmadeusPerformTool.name
                 case .memoryTool: return "memory"
                 case .delegateTool: return SubAgentDefinition.toolName
                 case .userAskTool: return UserAskTool.name

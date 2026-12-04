@@ -512,9 +512,18 @@ extension AIChatViewModel {
             return "no active tool"
         }
 
-        // Find the most recent tool block
-        guard let toolBlock = assistantMsg.blocks.last(where: { $0.kind != .text }) else {
-            return "streaming text (\(assistantMsg.blocks.last?.content.count ?? 0) chars)"
+        // Find the most recent visible non-text tool block
+        guard let toolBlock = assistantMsg.blocks.last(where: {
+            switch $0.kind {
+            case .text, .amadeusPerformTool: return false
+            default: return true
+            }
+        }) else {
+            let lastVisibleChars = assistantMsg.blocks.last(where: {
+                if case .amadeusPerformTool = $0.kind { return false }
+                return true
+            })?.content.count ?? 0
+            return "streaming text (\(lastVisibleChars) chars)"
         }
 
         let toolName: String
@@ -527,6 +536,8 @@ extension AIChatViewModel {
         case .fileEditTool: toolName = "file_edit"
         case .browserTool: toolName = "browser"
         case .readImageTool: toolName = "read_image"
+        case .ragTool: toolName = RAGTool.name
+        case .amadeusPerformTool: toolName = AmadeusPerformTool.name
         case .memoryTool: toolName = "memory"
         case .delegateTool: toolName = SubAgentDefinition.toolName
         case .userAskTool: toolName = UserAskTool.name

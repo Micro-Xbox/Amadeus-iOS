@@ -1,0 +1,72 @@
+{
+  "schema_version": "0.1-review",
+  "created_at": "2026-10-18",
+  "scope": {
+    "included_work_ids": [
+      "steins_gate_vn"
+    ],
+    "excluded": [
+      "steins_gate_0",
+      "Dialogues/emails.json"
+    ],
+    "source_files_copied": true,
+    "included_paths": [
+      "Dialogues/SG_Dialogues_EN.md",
+      "Prompts/Story_EN.md",
+      "Prompts/Kurisu_EN.md"
+    ],
+    "completeness_zh": "完整处理固定commit中纳入的三个文件；不声称覆盖完整VN剧本。"
+  },
+  "sources": [
+    {
+      "id": "sg_dialogue_en",
+      "kind": "community_transcript_extract",
+      "repository": "FrancescoCaracciolo/Amadeus",
+      "revision": "9d4726bd37dce9919af37904e442e49205f329b8",
+      "path": "Dialogues/SG_Dialogues_EN.md",
+      "git_blob_sha": "df73d9a52cdcd77c54320773fa3ff5225b938c09",
+      "line_count": 5597,
+      "url": "https://github.com/FrancescoCaracciolo/Amadeus/blob/9d4726bd37dce9919af37904e442e49205f329b8/Dialogues/SG_Dialogues_EN.md",
+      "evidence_limit": "多角色对白摘录；缺少完整场景、路线和世界线标注，不能视为完整原始VN脚本。",
+      "previous_reported_line_count": 5598,
+      "line_count_note_zh": "以原始字节解码后splitlines()计数；旧值多计了末尾换行后的空位置。已有样例引用不受影响。",
+      "sha256": "c98534a953f3f657c1a814a8b3e1ad90a03a6f2455835d865ea396dfcc5443b0",
+      "byte_count": 168921,
+      "local_path": "raw/Dialogues/SG_Dialogues_EN.md",
+      "raw_url": "https://raw.githubusercontent.com/FrancescoCaracciolo/Amadeus/9d4726bd37dce9919af37904e442e49205f329b8/Dialogues/SG_Dialogues_EN.md"
+    },
+    {
+      "id": "sg_story_en",
+      "kind": "community_plot_summary",
+      "repository": "FrancescoCaracciolo/Amadeus",
+      "revision": "9d4726bd37dce9919af37904e442e49205f329b8",
+      "path": "Prompts/Story_EN.md",
+      "git_blob_sha": "22c6f5ca1c2dd4a8d6356a4939c239270a482bd6",
+      "line_count": 184,
+      "url": "https://github.com/FrancescoCaracciolo/Amadeus/blob/9d4726bd37dce9919af37904e442e49205f329b8/Prompts/Story_EN.md",
+      "evidence_limit": "社区剧情梗概，含章节和结局标题；只能支持候选分类，重要剧情与角色知情须回原始VN复核。",
+      "previous_reported_line_count": 185,
+      "line_count_note_zh": "以原始字节解码后splitlines()计数；旧值多计了末尾换行后的空位置。已有样例引用不受影响。",
+      "sha256": "ee31134e455258e1a5f98f3a2706eb11f8460d46d1a9d5a388a732a15ac8509e",
+      "byte_count": 68071,
+      "local_path": "raw/Prompts/Story_EN.md",
+      "raw_url": "https://raw.githubusercontent.com/FrancescoCaracciolo/Amadeus/9d4726bd37dce9919af37904e442e49205f329b8/Prompts/Story_EN.md"
+    },
+    {
+      "id": "sg_persona_en",
+      "kind": "community_persona_reference",
+      "repository": "FrancescoCaracciolo/Amadeus",
+      "revision": "9d4726bd37dce9919af37904e442e49205f329b8",
+      "path": "Prompts/Kurisu_EN.md",
+      "evidence_limit": "社区人格描述；作为人格参考，不独立证明角色亲历或客观剧情事实。",
+      "git_blob_sha": "153fdbfe3f5e469298c2a2ba3cfeed2b472033d5",
+      "sha256": "e5280b70d6356ecc7ce7f9d91002f3c4d15bc9378cad26f3eac080ad386a0575",
+      "byte_count": 991,
+      "line_count": 7,
+      "local_path": "raw/Prompts/Kurisu_EN.md",
+      "raw_url": "https://raw.githubusercontent.com/FrancescoCaracciolo/Amadeus/9d4726bd37dce9919af37904e442e49205f329b8/Prompts/Kurisu_EN.md",
+      "url": "https://github.com/FrancescoCaracciolo/Amadeus/blob/9d4726bd37dce9919af37904e442e49205f329b8/Prompts/Kurisu_EN.md"
+    }
+  ],
+  "updated_at": "2026-10-23"
+}

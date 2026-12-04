@@ -1,0 +1,7 @@
+# Proprietary Live2D assets, local preview staging, and build artifacts
+live2ddemo/WebScene/public/local/
+live2ddemo/WebScene/dist/
+live2ddemo/WebScene/node_modules/
+.build/
+**/DerivedData/
+.DS_Store

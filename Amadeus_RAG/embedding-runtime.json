@@ -1,0 +1,31 @@
+{
+  "device": "cpu",
+  "dtype": "float32",
+  "machine": "arm64",
+  "logical_cpu_count": 12,
+  "selected_threads": 1,
+  "calibration": [
+    {
+      "threads": 1,
+      "query_median_ms": 4.828207980608568,
+      "batch16_ms": 268.1528340035584
+    },
+    {
+      "threads": 2,
+      "query_median_ms": 5.9401250036899,
+      "batch16_ms": 169.81483399285935
+    },
+    {
+      "threads": 4,
+      "query_median_ms": 6.235709006432444,
+      "batch16_ms": 124.76645901915617
+    },
+    {
+      "threads": 8,
+      "query_median_ms": 6.709999986924231,
+      "batch16_ms": 113.2999999972526
+    }
+  ],
+  "note_zh": "短查询热启动延迟的本机起点；不是其他机器的性能承诺。",
+  "build_threads": 8
+}

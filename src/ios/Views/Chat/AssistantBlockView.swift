@@ -65,6 +65,10 @@ struct AssistantBlockView: View {
             ToolCapsuleView(block: block, icon: "photo", accentColor: .purple,
                             commandStartTime: commandStartTime, onStop: onStop,
                             toolSnapshots: toolSnapshots, detailBlock: $detailBlock)
+        case .ragTool:
+            ToolCapsuleView(block: block, icon: "brain", accentColor: .indigo,
+                            commandStartTime: commandStartTime, onStop: onStop,
+                            toolSnapshots: toolSnapshots, detailBlock: $detailBlock)
         case .memoryTool:
             ToolCapsuleView(block: block, icon: "brain.head.profile", accentColor: .pink,
                             commandStartTime: commandStartTime, onStop: onStop,
@@ -72,6 +76,8 @@ struct AssistantBlockView: View {
         case .userAskTool:
             // [T-user-ask] The interactive question card.
             UserAskCardView(block: block)
+        case .amadeusPerformTool:
+            EmptyView()
         case .delegateTool:
             if HelperBlockInfo.controlSummary(block) != nil {
                 // [T-subagent-control-capsule] A status / steer / cancel /
@@ -308,9 +314,11 @@ struct ToolCapsuleView: View {
         case .fileEditTool:  toolName = "file_edit"
         case .browserTool:   toolName = "browser_use"
         case .readImageTool: toolName = "read_image"
+        case .ragTool:       toolName = RAGTool.name
         case .memoryTool:    toolName = "memory"
         case .delegateTool:  toolName = SubAgentDefinition.toolName
         case .userAskTool:   toolName = UserAskTool.name
+        case .amadeusPerformTool: toolName = AmadeusPerformTool.name
         case .text, .thinking, .info: toolName = "unknown"
         }
 
@@ -1298,7 +1306,7 @@ struct TypingIndicator: View {
     /// `.soulMdChanged` Notification — same wiring used by `AssistantSoulName`.
     @State private var soulName: String = {
         let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "Minis" : n
+        return n.isEmpty ? "Amadeus" : n
     }()
 
     var body: some View {
@@ -1316,7 +1324,7 @@ struct TypingIndicator: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            soulName = n.isEmpty ? "Minis" : n
+            soulName = n.isEmpty ? "Amadeus" : n
         }
         .font(.system(size: 15, weight: .medium))
         .foregroundStyle(ChatColors.tertiaryText)

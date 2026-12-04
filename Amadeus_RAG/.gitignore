@@ -1,0 +1,7 @@
+.venv/
+.cache/
+__pycache__/
+*.pyc
+swift-tools/.build/
+swift-tools/.swiftpm/
+ios-resources/

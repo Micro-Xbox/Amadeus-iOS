@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g id="amadeus-monogram" fill="#111111">
+    <polygon points="512,200 768,804 684,804 512,398 340,804 256,804"/>
+    <circle cx="512" cy="526" r="28"/>
+    <rect x="428" y="648" width="168" height="58" rx="29"/>
+  </g>
+</svg>

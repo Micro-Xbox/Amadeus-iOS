@@ -95,7 +95,7 @@ let keep = read("Agent/Chat/ChatLifecycleSupport.swift")
 let backup = read("Agent/Backup/BackupKeepAlive.swift")
 let migration = read("Views/Sync/SyncMigrationDetailView.swift")
 let content = contentViewSource()
-let pbx = read("Minis.xcodeproj/project.pbxproj")
+let pbx = read("Amadeus.xcodeproj/project.pbxproj")
 
 print("\n▶️  2. sources")
 check("sources found", !lease.isEmpty && !keep.isEmpty && !backup.isEmpty && !migration.isEmpty && !content.isEmpty)

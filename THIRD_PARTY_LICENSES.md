@@ -1,6 +1,11 @@
 # Third-Party Licenses
 
-OpenMinis bundles, links, or depends on the following third-party components. Versions reflect the current source tree; license types were verified against each project's repository (GitHub license metadata / LICENSE files).
+## Upstream Notice & Unofficial Fan-Project Disclaimer
+
+- **GPL-3.0 Fork / Modification Notice**: **Amadeus-iOS** is an open-source fork and modification of [OpenMinis](https://github.com/OpenMinis/OpenMinis) (licensed under the **GNU General Public License v3.0**). It preserves the upstream OpenMinis iOS Agent runtime, iSH ARM64 sandbox (`deps/ish`, GPL-3.0 with `LICENSE.IOS`), and native dependency licenses, and adds offline Japanese GPT-SoVITS streaming speech (`gsv-apple`), a procedural WebGL / optional Live2D stage, and a local hybrid E5 + BM25 character RAG subsystem.
+- **Unofficial Non-Commercial Fan Project**: *STEINS;GATE*, Kurisu Makise, and *Amadeus* are trademarks / intellectual property of MAGES. / Chiyomaru Studio / Nitroplus. This repository is an unofficial, non-commercial technical fan project. **Zero copyrighted character models, Live2D Cubism Core binaries, voice weights/reference audio, or verbatim visual-novel scripts are distributed in this repository.** Users may optionally prepare and hot-import their own external asset packs at runtime.
+
+OpenMinis and Amadeus-iOS bundle, link, or depend on the following third-party components. Versions reflect the current source tree; license types were verified against each project's repository (GitHub license metadata / LICENSE files).
 
 ## Native C/C++ dependencies (`deps/`)
 
@@ -20,16 +25,29 @@ OpenMinis bundles, links, or depends on the following third-party components. Ve
 
 ## iOS — Swift Package Manager dependencies
 
-Direct packages declared in `src/ios/Minis.xcodeproj`:
+Direct packages declared in `src/ios/Amadeus.xcodeproj`:
 
 | Package | Version | Repository | License |
 |---|---|---|---|
+| `gsv-apple` (`GSVKit`: `GSVRuntime`, `GSVBackendCoreML`, `GSVFamilyVITS`, `GSVFrontendJA`) | `0.1.0` (`upToNextMinorVersion`) | https://github.com/Tina-KameHame/gsv-apple | **MIT** |
 | SwiftAnthropic | 2.2.0 (exact) | https://github.com/jamesrochabrun/SwiftAnthropic | **MIT** |
-| swift-cmark (`cmark-gfm`, `cmark-gfm-extensions`) | 0.7.1 | https://github.com/swiftlang/swift-cmark | **BSD-2-Clause** (with some MIT-licensed vendored files, see its `COPYING`) |
+| swift-cmark (`cmark-gfm`, `cmark-gfm-extensions`) | 0.8.0 | https://github.com/swiftlang/swift-cmark | **BSD-2-Clause** (with some MIT-licensed vendored files, see its `COPYING`) |
 | SwiftMath | 1.7.3 | https://github.com/mgriebling/SwiftMath | **MIT** |
 | RealTimeCutVADLibrary | 1.0.14 | https://github.com/helloooideeeeea/RealTimeCutVADLibrary | **MIT** |
 
+`gsv-apple` (`GSVFrontendJA`) pulls a prebuilt `OpenJTalk.xcframework` binary target from its GitHub Release (`openjtalk-v1.11.1-r1`), compiling **Open JTalk**, **MeCab**, **hts_engine API**, and supporting runtime components for **naist-jdic** (**BSD-3-Clause / Modified BSD**; full license texts ship inside `OPENJTALK-LICENSES.txt` in that release).
+
 RealTimeCutVADLibrary (and its Android counterpart below) bundles [ONNX Runtime](https://github.com/microsoft/onnxruntime) (**MIT**), the [WebRTC audio processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing) module (**BSD-3-Clause**) and the [Silero VAD](https://github.com/snakers4/silero-vad) model (**MIT**).
+
+## Amadeus-iOS WebScene, RAG & Optional User-Supplied External Packs
+
+| Component | Version / Source | License | Distribution Status |
+|---|---|---|---|
+| [PixiJS](https://github.com/pixijs/pixijs) | `6.5.10` (`Amadeus_Speech_Live2D/live2ddemo/WebScene/package.json`) | **MIT** | Bundled into the bare procedural `src/ios/Resources/WebResources/` shell |
+| [pixi-live2d-display](https://github.com/guansss/pixi-live2d-display) | `0.4.0` (`Amadeus_Speech_Live2D/live2ddemo/WebScene/package.json`) | **MIT** | Bundled into the bare procedural `src/ios/Resources/WebResources/` shell |
+| [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) | Hugging Face revision `614241f622f53c4eeff9890bdc4f31cfecc418b3` | **MIT** | **Not distributed** in this repo; optionally converted & hot-imported by the user as an external RAG pack |
+| [SentencePiece](https://github.com/google/sentencepiece) (`spm_precompiled` unigram tokenizer format) | Implemented in `Amadeus_RAG/swift-tools/Sources/E5Check/E5Tokenizer.swift` | **Apache-2.0** | Tokenizer logic in source; tokenizer data ships only in user-exported RAG packs |
+| [Live2D Cubism Core](https://www.live2d.com/en/sdk/license/) (`live2dcubismcore.min.js`) | Proprietary (Live2D Inc.) | **Live2D Proprietary Software License** | **NOT distributed** in this repository; users who wish to render a Live2D character pack must obtain Cubism Core directly from Live2D Inc. and import it locally |
 
 Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintained by Apple / the Swift Server Workgroup: `async-http-client`, `swift-algorithms`, `swift-asn1`, `swift-async-algorithms`, `swift-atomics`, `swift-certificates`, `swift-collections`, `swift-crypto`, `swift-distributed-tracing`, `swift-http-structured-headers`, `swift-http-types`, `swift-log`, `swift-nio` (+ `-extras`, `-http2`, `-ssl`, `-transport-services`), `swift-numerics`, `swift-service-context`, `swift-service-lifecycle`, `swift-system`.
 

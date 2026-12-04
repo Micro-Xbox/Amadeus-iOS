@@ -517,6 +517,8 @@ extension AIChatViewModel {
                 self.agentHistory[i].dbMessageId = persistedId
             }
 
+            self.beginRAGTurn(chatMessageID: userMsg.id)
+
             // Wait for kernel to finish booting
             while self.kernelStatus == .booting {
                 try? await Task.sleep(nanoseconds: 100_000_000) // 100ms

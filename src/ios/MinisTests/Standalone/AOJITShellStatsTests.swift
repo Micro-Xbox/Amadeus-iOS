@@ -129,7 +129,7 @@ let ios = URL(fileURLWithPath: #filePath)
 func read(_ rel: String) -> String { (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
 let src = read("Agent/Chat/AOJITShellStats.swift")
 let tools = read("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
-let pbx = read("Minis.xcodeproj/project.pbxproj")
+let pbx = read("Amadeus.xcodeproj/project.pbxproj")
 let me = (try? String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)) ?? ""
 
 print("\n▶️  3. wiring")
