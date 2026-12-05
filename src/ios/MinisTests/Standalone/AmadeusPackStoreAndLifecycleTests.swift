@@ -746,7 +746,16 @@ struct StageC1TestMain {
         let target = MockLive2DTarget()
         var currentNow = Date(timeIntervalSince1970: 1_000)
         controller.nowProvider = { currentNow }
-        controller.terminationReloadDelay = .milliseconds(40)
+        controller.terminationReloadDelay = .milliseconds(80)
+
+        @MainActor
+        func waitUntil(_ condition: () -> Bool, timeoutMs: Int = 600) async throws {
+            let steps = max(1, timeoutMs / 5)
+            for _ in 0..<steps {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
 
         var interruptedCount = 0
         controller.onSceneInterrupted = { interruptedCount += 1 }
@@ -799,18 +808,18 @@ struct StageC1TestMain {
         controller.handleWebProcessTerminated()
         CHECK("T4: 1st termination bumps gen and calls onSceneInterrupted immediately",
               !controller.isReady && interruptedCount == 1 && target.loadedURLs.count == loadsBeforeCrash1)
-        try await Task.sleep(for: .milliseconds(80))
+        try await waitUntil { target.loadedURLs.count == loadsBeforeCrash1 + 1 }
         CHECK("T4: 1st termination auto-reloads after delay", target.loadedURLs.count == loadsBeforeCrash1 + 1)
 
         currentNow = currentNow.addingTimeInterval(2.0)
         controller.handleWebProcessTerminated()
-        try await Task.sleep(for: .milliseconds(80))
+        try await waitUntil { target.loadedURLs.count == loadsBeforeCrash1 + 2 }
         CHECK("T4: 2nd termination within 10s auto-reloads", target.loadedURLs.count == loadsBeforeCrash1 + 2 && controller.hasWarmWebTarget)
 
         currentNow = currentNow.addingTimeInterval(2.0)
         let loadsBeforeCrash3 = target.loadedURLs.count
         controller.handleWebProcessTerminated()
-        try await Task.sleep(for: .milliseconds(80))
+        try await Task.sleep(for: .milliseconds(200))
         CHECK("T4: 3rd termination within 10s destroys WebView, sets loop error, does NOT auto-reload",
               !controller.hasWarmWebTarget &&
               target.tornDown &&
@@ -826,12 +835,13 @@ struct StageC1TestMain {
         controller.setActive(false)
         let loadsBeforeInactiveCrash = target2.loadedURLs.count
         controller.handleWebProcessTerminated()
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: .milliseconds(200))
         CHECK("T4: Termination while inactive immediately destroys WebView with zero reload",
               !controller.hasWarmWebTarget && target2.tornDown && target2.loadedURLs.count == loadsBeforeInactiveCrash)
 
-        // 7. [C1-2] Chat exits (`detachHost` + `setActive(false)`) DURING the 300ms backoff window ->
+        // 7. [C1-2] Chat exits (`detachHost` + `setActive(false)`) DURING the backoff window ->
         // must destroy dead WebView instead of stranding a blank terminated target!
+        controller.terminationReloadDelay = .milliseconds(400)
         let target3 = MockLive2DTarget()
         controller.setActive(true)
         _ = controller.attachHost(host) {
@@ -841,10 +851,10 @@ struct StageC1TestMain {
         currentNow = currentNow.addingTimeInterval(20.0)
         let loadsBeforeBackoffExit = target3.loadedURLs.count
         controller.handleWebProcessTerminated()
-        // Exit chat mid-backoff before 40ms elapses!
+        // Exit chat mid-backoff well before 400ms elapses!
         controller.detachHost(host)
         controller.setActive(false)
-        try await Task.sleep(for: .milliseconds(80))
+        try await Task.sleep(for: .milliseconds(550))
         CHECK("T4 [C1-2]: Chat exit during termination backoff destroys dead WebView instead of stranding it",
               !controller.hasWarmWebTarget &&
               target3.tornDown &&

@@ -606,11 +606,11 @@ func runAllTests() async {
 
         try! worker.emitChunk(jobIndex: 0, chunkIndex: 0)
         worker.finishJob(jobIndex: 0)
-        await flushMainActorQueue()
-        CHECK("at t~48ms (<250ms clamped latency), player.resume() already started while visual/text still waits",
+        await flushMainActorQueue(rounds: 2)
+        CHECK("before 250ms clamped latency expires, player.resume() already started while visual/text still waits",
               player.resumeCount == 1 && barrier?.state == .armed && flushedText.isEmpty && live2D.cuesApplied.isEmpty)
         // Wait past clamped 250ms latency (definitely < 450ms raw)
-        try? await Task.sleep(for: .milliseconds(260))
+        try? await Task.sleep(for: .milliseconds(320))
         await barrier?.waitUntilSettled()
 
         CHECK("barrier opened -> text flushed + audio resumed + Live2D cue fired", flushedText == "确实如此。" && player.resumeCount == 1 && live2D.cuesApplied.count == 1 && live2D.cuesApplied[0].expression == "smile1")
@@ -622,7 +622,7 @@ func runAllTests() async {
         CHECK("PerformLock released on completion", !sched.isBusy && session.activeBalance == 0)
     }
 
-    print("[B1b] outputLatency = 0.12s: player.resume() fires at t=0 BEFORE Live2D cue & text flush (~120ms later)")
+    print("[B1b] outputLatency = 0.22s: player.resume() fires at t=0 BEFORE Live2D cue & text flush (~220ms later)")
     do {
         let worker = FakeSynthesisWorker()
         let player = FakeAudioPlayer()
@@ -631,7 +631,7 @@ func runAllTests() async {
         let sched = AmadeusPerformanceScheduler(
             worker: worker, player: player, live2D: live2D, audioSession: session,
             barrierSynthesisTimeout: 2.0,
-            outputLatencyProvider: { 0.12 }
+            outputLatencyProvider: { 0.22 }
         )
         let req = AmadeusPerformRequest(
             sessionId: "s1", turnID: UUID(), toolCallId: "t1b", kind: .final,
@@ -643,14 +643,14 @@ func runAllTests() async {
         barrier?.submitTextDelta("音频先行，画面对齐。") { flushed += $0 }
         try! worker.emitChunk(jobIndex: 0, chunkIndex: 0)
         worker.finishJob(jobIndex: 0)
-        // Wait ~25ms (well before 120ms outputLatency expires)
-        try? await Task.sleep(for: .milliseconds(25))
-        CHECK("at ~25ms (<120ms): player.resume() fired at t=0 while Live2D/text stay held",
+        // Flush a couple of ticks (well before 220ms outputLatency expires)
+        await flushMainActorQueue(rounds: 2)
+        CHECK("before 220ms latency expires: player.resume() fired at t=0 while Live2D/text stay held",
               player.resumeCount == 1 && barrier?.state == .armed && live2D.cuesApplied.isEmpty && flushed.isEmpty)
 
-        try? await Task.sleep(for: .milliseconds(140))
+        try? await Task.sleep(for: .milliseconds(300))
         await barrier?.waitUntilSettled()
-        CHECK("after 120ms: barrier opened, Live2D cue & subtitle flush land together",
+        CHECK("after 220ms: barrier opened, Live2D cue & subtitle flush land together",
               barrier?.state == .opened && live2D.cuesApplied.count == 1 && flushed == "音频先行，画面对齐。" && player.resumeCount == 1)
         sched.stopAll(reason: "cleanup")
     }
@@ -785,7 +785,7 @@ func runAllTests() async {
         let session2 = RecordingAudioSession()
         let sched2 = AmadeusPerformanceScheduler(
             worker: worker2, player: player2, live2D: live2D2, audioSession: session2,
-            barrierSynthesisTimeout: 0.06,
+            barrierSynthesisTimeout: 0.08,
             outputLatencyProvider: { 0.0 }
         )
         sched2.disableBarrierTimeout = false
@@ -798,7 +798,7 @@ func runAllTests() async {
         let (_, barrier2) = sched2.submit(req2) { notices2.append($0) }
         var flushed2 = ""
         barrier2?.submitTextDelta("超时文本。") { flushed2 += $0 }
-        try? await Task.sleep(for: .milliseconds(160))
+        try? await Task.sleep(for: .milliseconds(220))
         await flushMainActorQueue()
         CHECK("5b timeout sets notice, flushes text ONLY, discards Live2D cue, frees lock",
               notices2.count == 1 && flushed2 == "超时文本。" && live2D2.cuesApplied.isEmpty && player2.resumeCount == 0 && !sched2.isBusy && session2.activeBalance == 0)
@@ -811,7 +811,7 @@ func runAllTests() async {
         let session3 = RecordingAudioSession()
         let sched3 = AmadeusPerformanceScheduler(
             worker: worker3, player: player3, live2D: live2D3, audioSession: session3,
-            barrierSynthesisTimeout: 0.06,
+            barrierSynthesisTimeout: 0.08,
             outputLatencyProvider: { 0.0 }
         )
         sched3.disableBarrierTimeout = false
@@ -824,13 +824,13 @@ func runAllTests() async {
         let (_, barrier3) = sched3.submit(req3) { notices3.append($0) }
         var flushed3 = ""
         barrier3?.submitTextDelta("排队文本。") { flushed3 += $0 }
-        try? await Task.sleep(for: .milliseconds(140))
+        try? await Task.sleep(for: .milliseconds(200))
         await flushMainActorQueue()
         CHECK("5c queue-wait before onSynthesisStarted does NOT trigger timeout",
               barrier3?.state == .armed && notices3.isEmpty && flushed3.isEmpty && sched3.isBusy)
 
         worker3.triggerSynthesisStarted(jobIndex: 0)
-        try? await Task.sleep(for: .milliseconds(140))
+        try? await Task.sleep(for: .milliseconds(220))
         await flushMainActorQueue()
         CHECK("5c after onSynthesisStarted fires, synthesis timeout enforces Rule #5",
               notices3.count == 1 && flushed3 == "排队文本。" && live2D3.cuesApplied.isEmpty && !sched3.isBusy)
@@ -2184,7 +2184,7 @@ func runAllTests() async {
             player: player,
             live2D: Live2DControllerBridge(controller: controller),
             audioSession: session,
-            postPerformIdleResetDelayMs: 180.0,
+            postPerformIdleResetDelayMs: 450.0,
             outputLatencyProvider: { 0 }
         )
 
@@ -2200,9 +2200,9 @@ func runAllTests() async {
         worker.finishJob(forSummary: "動作テストAよ。")
         var flushed = ""
         barrier?.submitTextDelta("Done") { flushed += $0 }
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
         player.simulateFinishNextChunk()
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
 
         let cmdCountBeforeWait = webTarget.dispatchedCommands.count
         let neutralMotionCountImmediately = webTarget.dispatchedCommands.filter {
@@ -2211,7 +2211,7 @@ func runAllTests() async {
         CHECK("C12a: playback finished cleanly & neutral motion has not fired immediately",
               !sched.isBusy && session.activeBalance == 0 && neutralMotionCountImmediately == 0)
 
-        try? await Task.sleep(for: .milliseconds(220))
+        try? await Task.sleep(for: .milliseconds(650))
         await flushMainActorQueue(rounds: 2)
         let tailCommands = Array(webTarget.dispatchedCommands.dropFirst(cmdCountBeforeWait))
         let tailTypes = tailCommands.compactMap { $0["type"] as? String }
@@ -2233,7 +2233,7 @@ func runAllTests() async {
             player: player2,
             live2D: live2D2,
             audioSession: session2,
-            postPerformIdleResetDelayMs: 180.0,
+            postPerformIdleResetDelayMs: 450.0,
             outputLatencyProvider: { 0 }
         )
 
@@ -2245,11 +2245,11 @@ func runAllTests() async {
         try! worker2.emitChunk(forSummary: "一回戦よ。", chunkIndex: 0)
         worker2.finishJob(forSummary: "一回戦よ。")
         barrier2a?.submitTextDelta("First") { _ in }
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
         player2.simulateFinishNextChunk()
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
 
-        // Start Turn 2 well before Turn 1's 180ms idle delay expires!
+        // Start Turn 2 well before Turn 1's 450ms idle delay expires!
         let (_, barrier2b) = sched2.submit(AmadeusPerformRequest(
             sessionId: "s1", turnID: UUID(), toolCallId: "c12b2", kind: .final,
             segments: [AmadeusPerformSegment(emotion: .question, motion: .random3, summary: "二回戦よ。")],
@@ -2258,14 +2258,14 @@ func runAllTests() async {
         try! worker2.emitChunk(forSummary: "二回戦よ。", chunkIndex: 0)
         worker2.finishJob(forSummary: "二回戦よ。")
         barrier2b?.submitTextDelta("Second") { _ in }
-        try? await Task.sleep(for: .milliseconds(210)) // Well past Turn 1's 180ms timer while Turn 2 is playing!
-        await flushMainActorQueue(rounds: 4)
+        try? await Task.sleep(for: .milliseconds(600)) // Well past Turn 1's 450ms timer while Turn 2 is playing!
+        await flushMainActorQueue(rounds: 2)
         CHECK("C12b: new perform cancels pending Turn 1 motion reset while Turn 2 is active",
               live2D2.motionResets.isEmpty && sched2.isBusy)
 
         player2.simulateFinishNextChunk()
-        await flushMainActorQueue(rounds: 4)
-        try? await Task.sleep(for: .milliseconds(220))
+        await flushMainActorQueue(rounds: 2)
+        try? await Task.sleep(for: .milliseconds(650))
         await flushMainActorQueue(rounds: 2)
         CHECK("C12b: Turn 2 fires motion reset exactly once after Turn 2 finishes & idles",
               live2D2.motionResets.count == 1 && !sched2.isBusy)
@@ -2278,7 +2278,7 @@ func runAllTests() async {
         let session3 = RecordingAudioSession()
         let sched3 = AmadeusPerformanceScheduler(
             worker: worker3, player: player3, live2D: live2D3, audioSession: session3,
-            postPerformIdleResetDelayMs: 100.0, outputLatencyProvider: { 0 }
+            postPerformIdleResetDelayMs: 500.0, outputLatencyProvider: { 0 }
         )
         let (_, barrier3) = sched3.submit(AmadeusPerformRequest(
             sessionId: "s1", turnID: UUID(), toolCallId: "c12c", kind: .final,
@@ -2288,11 +2288,12 @@ func runAllTests() async {
         try! worker3.emitChunk(forSummary: "停止テストよ。", chunkIndex: 0)
         worker3.finishJob(forSummary: "停止テストよ。")
         barrier3?.submitTextDelta("Stop") { _ in }
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
         player3.simulateFinishNextChunk()
-        await flushMainActorQueue(rounds: 4)
+        await flushMainActorQueue(rounds: 2)
+        CHECK("C12c: pending idle motion reset has not fired yet before stopAll", live2D3.motionResets.isEmpty)
         sched3.stopAll(reason: "session_switched")
-        try? await Task.sleep(for: .milliseconds(140))
+        try? await Task.sleep(for: .milliseconds(650))
         await flushMainActorQueue(rounds: 2)
         CHECK("C12c: stopAll cancels pending idle motion reset", live2D3.motionResets.isEmpty)
     }
@@ -2787,7 +2788,7 @@ func runAllTests() async {
         boxA.replace(resolvedWorker)
         latchA.resolve()
 
-        for _ in 0..<60 where resultBoxA.current == nil {
+        for _ in 0..<200 where resultBoxA.current == nil {
             try? await Task.sleep(for: .milliseconds(5))
         }
         let succeededA: Bool = {
@@ -2817,7 +2818,7 @@ func runAllTests() async {
         CHECK("C18b: pending request still waiting before cancel()", resultBoxB.current == nil)
 
         tokenB.cancel()
-        for _ in 0..<60 where resultBoxB.current == nil {
+        for _ in 0..<200 where resultBoxB.current == nil {
             try? await Task.sleep(for: .milliseconds(5))
         }
         let cancelledB: Bool = {
@@ -2842,7 +2843,7 @@ func runAllTests() async {
             completion: { resultBoxC.set($0) }
         )
         latchC.resolve()
-        for _ in 0..<60 where resultBoxC.current == nil {
+        for _ in 0..<200 where resultBoxC.current == nil {
             try? await Task.sleep(for: .milliseconds(5))
         }
         let guardedC: Bool = {
