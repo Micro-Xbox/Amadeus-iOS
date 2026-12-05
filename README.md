@@ -92,8 +92,7 @@ src/ios/                         Amadeus-iOS app (Swift 6 / SwiftUI) + Share, Wi
   └─ Resources/WebResources/       Bare ~636 KB procedural WebScene shell (zero local/ Live2D assets)
 Amadeus_Speech_Live2D/           WebScene TypeScript/PixiJS source, tests, and sync-web.sh
 Amadeus_RAG/                     Core ML E5 conversion/export scripts & Swift RAG runtime modules
-src/android/                     Upstream OpenMinis Android app
-deps/                            Upstream OpenMinis native dependency build scripts & submodules (iSH, PRoot)
+deps/                            Upstream OpenMinis iOS native dependency build scripts & `deps/ish` submodule
 docs/specs/                      Architecture specs (`amadeus-architecture.md`, `open-source-consolidation-plan.md`)
 ```
 

@@ -92,8 +92,7 @@ src/ios/                         Amadeus-iOS 主应用（Swift 6 / SwiftUI）及
   └─ Resources/WebResources/       内置 ~636 KB 纯程序化 WebScene 外壳（零 local/ Live2D 资产）
 Amadeus_Speech_Live2D/           WebScene TypeScript/PixiJS 源码、单元测试与 sync-web.sh
 Amadeus_RAG/                     Core ML E5 转换/导出脚本与 Swift 原生 RAG 检索模块
-src/android/                     上游 OpenMinis Android 应用
-deps/                            上游 OpenMinis 原生依赖构建脚本与子模块（iSH、PRoot）
+deps/                            上游 OpenMinis iOS 原生依赖构建脚本与 `deps/ish` 子模块
 docs/specs/                      架构与开源规范文档（`amadeus-architecture.md`、`open-source-consolidation-plan.md`）
 ```
 

@@ -77,7 +77,9 @@ let sseSrc = src("Agent/Chat/AIChatViewModel+SSEStream.swift")
 let openaiSrc = src("Providers/OpenAI/OpenAIAgentProvider.swift")
 let coordSrc = src("Agent/ISH/ISHExecutionCoordinator.swift")
 let oauthSrc = src("Providers/Anthropic/OAuthHTTPClient.swift")
-let androidMimicrySrc = repoSrc("src/android/app/src/main/java/com/openminis/app/auth/ClaudeCliMimicryHeaders.kt")
+let androidMimicryRel = "src/android/app/src/main/java/com/openminis/app/auth/ClaudeCliMimicryHeaders.kt"
+let androidMimicryPath = repo.appendingPathComponent(androidMimicryRel).path
+let androidMimicrySrc = FileManager.default.fileExists(atPath: androidMimicryPath) ? repoSrc(androidMimicryRel) : ""
 
 // MARK: - [1] Error durability on turn >= 2
 
@@ -296,17 +298,22 @@ func pairs(_ text: String, pattern: String) -> [String: String] {
     return out
 }
 let iosBlock = slice(oauthSrc, from: "enum ClaudeCLIMimicry {", to: "]\n")
-let androidBlock = slice(androidMimicrySrc, from: "val ALL: List<Pair<String, String>> = listOf(", to: ")\n")
 let iosHeaders = pairs(iosBlock, pattern: #""([A-Za-z-]+)":\s*"([^"]*)""#)
-let androidHeaders = pairs(androidBlock, pattern: #""([A-Za-z-]+)"\s+to\s+"([^"]*)""#)
 check("iOS header set parsed (11)", iosHeaders.count == 11)
-check("Android header set parsed (11)", androidHeaders.count == 11)
-check("same header names", Set(iosHeaders.keys) == Set(androidHeaders.keys))
-for k in iosHeaders.keys.sorted() where iosHeaders[k] != androidHeaders[k] {
-    check("\(k): iOS=\(iosHeaders[k] ?? "nil") Android=\(androidHeaders[k] ?? "nil")", false)
+check("iOS User-Agent header present", iosHeaders["User-Agent"] != nil)
+if FileManager.default.fileExists(atPath: androidMimicryPath) {
+    let androidBlock = slice(androidMimicrySrc, from: "val ALL: List<Pair<String, String>> = listOf(", to: ")\n")
+    let androidHeaders = pairs(androidBlock, pattern: #""([A-Za-z-]+)"\s+to\s+"([^"]*)""#)
+    check("Android header set parsed (11)", androidHeaders.count == 11)
+    check("same header names", Set(iosHeaders.keys) == Set(androidHeaders.keys))
+    for k in iosHeaders.keys.sorted() where iosHeaders[k] != androidHeaders[k] {
+        check("\(k): iOS=\(iosHeaders[k] ?? "nil") Android=\(androidHeaders[k] ?? "nil")", false)
+    }
+    check("User-Agent identical (model floors are version-gated on it)",
+          iosHeaders["User-Agent"] != nil && iosHeaders["User-Agent"] == androidHeaders["User-Agent"])
+} else {
+    print("  ⏭️  Android mimicry header parity skipped (iOS-only fork; src/android not present)")
 }
-check("User-Agent identical (model floors are version-gated on it)",
-      iosHeaders["User-Agent"] != nil && iosHeaders["User-Agent"] == androidHeaders["User-Agent"])
 
 print("")
 print("⚠️  \(warnings) known gap(s) documented")

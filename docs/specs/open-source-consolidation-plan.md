@@ -2,7 +2,7 @@
 
 **状态**：架构与开源方案已收敛（经两轮源码级独立对抗评审）  
 **适用范围**：
-- 通用推理框架仓库 `gsv-apple`（MIT，独立开源，已发布 [`v0.1.0`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.0) @ `d92caa8`：根目录 `Package.swift` 默认从 [`openjtalk-v1.11.1-r1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/openjtalk-v1.11.1-r1) 拉取并校验 `OpenJTalk.xcframework.zip`，含 ADR-0002 内存生命周期/两档回收/Single-Flight/截断可观测、CoreML & VITS 并发与冷启动加固、CLI 四墙 $P_{\text{safe}} < 16$ 拒导门禁、前端小数点保护与词边界安全拆分、中英双语 README、`DEVELOPMENT_TEAM` 守卫规则与历史清洗，以及已知问题 [#1](https://github.com/Tina-KameHame/gsv-apple/issues/1) / [#2](https://github.com/Tina-KameHame/gsv-apple/issues/2)）
+- 通用推理框架仓库 `gsv-apple`（MIT，独立开源，已发布 [`v0.1.1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.1) @ `2c8fde0`（首发 [`v0.1.0`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.0) @ `d92caa8`，`v0.1.1` 完成规范仓库 URL 迁移至 `Tina-KameHame/gsv-apple`）：根目录 `Package.swift` 默认从 [`openjtalk-v1.11.1-r1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/openjtalk-v1.11.1-r1) 拉取并校验 `OpenJTalk.xcframework.zip`，含 ADR-0002 内存生命周期/两档回收/Single-Flight/截断可观测、CoreML & VITS 并发与冷启动加固、CLI 四墙 $P_{\text{safe}} < 16$ 拒导门禁、前端小数点保护与词边界安全拆分、中英双语 README、`DEVELOPMENT_TEAM` 守卫规则与历史清洗，以及已知问题 [#1](https://github.com/Tina-KameHame/gsv-apple/issues/1) / [#2](https://github.com/Tina-KameHame/gsv-apple/issues/2)）
 - 宿主应用仓库 `Amadeus-iOS`（上游 OpenMinis `v1.15` GPL-3.0 fork）
 
 > 本文档用于长期沉淀双仓解耦边界、隐藏缺陷修复方案、生命周期/容量/并发推演与开源施工清单，避免长会话上下文压缩导致关键决策与边界约束遗失。
@@ -223,7 +223,7 @@
 ## 4. 双仓分步开源施工清单（Phase A → Phase D）
 
 ### Phase A：收口并率先开源 `gsv-apple v0.1.0`（MIT）
-- [x] **A1–A5 已完成并发布**：[`gsv-apple v0.1.0`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.0) @ `d92caa8`（含 ADR-0002 内存生命周期/两档回收/Single-Flight/截断可观测、`onSynthesisStarted`、四墙 $P_{\text{safe}} < 16$ 导出门禁、[`openjtalk-v1.11.1-r1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/openjtalk-v1.11.1-r1) 预编译 `.binaryTarget`、双语 README 与 `DEVELOPMENT_TEAM` 历史清洗；发版后已知问题见 [#1](https://github.com/Tina-KameHame/gsv-apple/issues/1) 早停 EOS / [#2](https://github.com/Tina-KameHame/gsv-apple/issues/2) `top_p < 1.0` 未对齐）。
+- [x] **A1–A5 已完成并发布**：[`gsv-apple v0.1.1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.1) @ `2c8fde0`（首发 [`v0.1.0`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/v0.1.0) @ `d92caa8`，`v0.1.1` 完成规范仓库 URL 迁移至 `Tina-KameHame/gsv-apple`；含 ADR-0002 内存生命周期/两档回收/Single-Flight/截断可观测、`onSynthesisStarted`、四墙 $P_{\text{safe}} < 16$ 导出门禁、[`openjtalk-v1.11.1-r1`](https://github.com/Tina-KameHame/gsv-apple/releases/tag/openjtalk-v1.11.1-r1) 预编译 `.binaryTarget`、双语 README 与 `DEVELOPMENT_TEAM` 历史清洗；发版后已知问题见 [#1](https://github.com/Tina-KameHame/gsv-apple/issues/1) 早停 EOS 与 `top_p < 1.0` 未对齐 / [#2](https://github.com/Tina-KameHame/gsv-apple/issues/2) `StreamingSynthesizerCoordinator` 回调代次与 `.drainingTail` 恢复通知）。
 
 ### Phase B：`Amadeus-iOS` 切换接入 `GSVKit v0.1.0` 并真机回归
 - [x] **B1. 移除旧引擎与重复目录**（`e7c4211`、`1a1091c`）：已删除 `Amadeus_Speech_Live2D/swift/AmadeusCore/` 与根目录过时的 `Amadeus live2d/`；将宿主 `AmadeusAudioStreamPlayer.swift`（新增 `shutdownEngine(cancelActiveToken:)`）与 `RMSLipSyncEnvelope.swift` 迁入 `src/ios/Agent/Amadeus/`。
