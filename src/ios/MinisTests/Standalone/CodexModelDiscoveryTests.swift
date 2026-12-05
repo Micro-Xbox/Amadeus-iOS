@@ -398,15 +398,24 @@ if api.isEmpty {
     let me = (try? String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)) ?? ""
     check("the ported visibility/reasoning helpers are byte-identical with the shipping source",
           !helper(api).isEmpty && helper(api) == helper(me))
-    // iOS / Android must hide the same entries.
-    let androidApi = source("../android/app/src/main/java/com/openminis/app/provider/openai/CodexModelsApi.kt")
-    let androidSet = androidApi.range(of: "HIDDEN_VISIBILITIES = setOf(").map { r -> Set<String> in
-        let tail = androidApi[r.upperBound...]
-        let body = tail[..<(tail.firstIndex(of: ")") ?? tail.endIndex)]
-        return Set(body.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"\n")) })
-    } ?? []
-    check("iOS hidden visibilities == Android HIDDEN_VISIBILITIES (\(androidSet.sorted()))",
-          !androidSet.isEmpty && androidSet == OpenAIModelsAPI.hiddenCodexVisibilities)
+    // iOS / Android must hide the same entries when the Android tree is present.
+    let androidCodexRel = "../android/app/src/main/java/com/openminis/app/provider/openai/CodexModelsApi.kt"
+    let androidCodexURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(androidCodexRel).standardizedFileURL
+    check("iOS hidden visibilities non-empty", !OpenAIModelsAPI.hiddenCodexVisibilities.isEmpty)
+    if FileManager.default.fileExists(atPath: androidCodexURL.path) {
+        let androidApi = source(androidCodexRel)
+        let androidSet = androidApi.range(of: "HIDDEN_VISIBILITIES = setOf(").map { r -> Set<String> in
+            let tail = androidApi[r.upperBound...]
+            let body = tail[..<(tail.firstIndex(of: ")") ?? tail.endIndex)]
+            return Set(body.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"\n")) })
+        } ?? []
+        check("iOS hidden visibilities == Android HIDDEN_VISIBILITIES (\(androidSet.sorted()))",
+              !androidSet.isEmpty && androidSet == OpenAIModelsAPI.hiddenCodexVisibilities)
+    } else {
+        print("  ⏭️  Android CodexModelsApi.kt parity skipped (iOS-only fork; src/android not present)")
+    }
     let store = source("Providers/ProviderConfigStore.swift")
     check("an app update with a new client version refreshes once without waiting out the window",
           store.contains("let versionChanged = UserDefaults.standard.string(forKey: versionKey) != OpenAIProvider.codexClientVersion")

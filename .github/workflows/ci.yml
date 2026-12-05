@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Hygiene, WebScene, Swift & Python Checks
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository (with deps/ish submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Submodule, hygiene, and leak guard
+        run: |
+          set -euo pipefail
+
+          # 1. Submodules: only deps/ish must be present (zero proot / Android submodules)
+          sub_status="$(git submodule status)"
+          echo "$sub_status"
+          echo "$sub_status" | grep -q "deps/ish"
+          if echo "$sub_status" | grep -qi "proot"; then
+            echo "ERROR: Unexpected proot submodule detected" >&2
+            exit 1
+          fi
+
+          # 2. Zero tracked proprietary binaries, ML weights, VN scripts, or local config files
+          forbidden="$(git ls-files | grep -iE '(\.(gsvbundle|mlpackage|mlmodelc|mlmodel|moc3|safetensors|ckpt|pth|f32|npz)$|(^|/)live2dcubismcore\.min\.js$|(^|/)open_jtalk_dic|(^|/)OpenJTalk\.xcframework/|(^|/)AGENTS\.md$|(^|/)src/ios/Local\.xcconfig$|(^|/)\.DS_Store$|(^|/)(SG_Dialogues_EN\.md|Story_EN\.md|dialogue_turns\.jsonl|chunks\.jsonl)$)' || true)"
+          if [ -n "$forbidden" ]; then
+            echo "ERROR: Forbidden tracked files detected:" >&2
+            echo "$forbidden" >&2
+            exit 1
+          fi
+
+          # 3. Bare WebResources shell must stay free of Live2D runtime assets
+          if [ -d "src/ios/Resources/WebResources/local" ]; then
+            echo "ERROR: src/ios/Resources/WebResources/local/ must not exist" >&2
+            exit 1
+          fi
+          web_leaks="$(find src/ios/Resources/WebResources -type f \( -name 'live2dcubismcore.min.js' -o -name '*.moc3' \) || true)"
+          if [ -n "$web_leaks" ]; then
+            echo "ERROR: Proprietary Live2D files found inside WebResources:" >&2
+            echo "$web_leaks" >&2
+            exit 1
+          fi
+
+          # 4. Zero hardcoded Apple Developer Team IDs, personal macOS home paths, legacy logos, or upstream feedback email
+          team_leaks="$(git grep -n -I -E 'DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*"?[A-Z0-9]{10}"?' -- src/ios/ || true)"
+          if [ -n "$team_leaks" ]; then
+            echo "ERROR: Hardcoded DEVELOPMENT_TEAM detected:" >&2
+            echo "$team_leaks" >&2
+            exit 1
+          fi
+
+          path_leaks="$(git grep -n -I -E '/Users/[A-Za-z][A-Za-z0-9_-]+/' -- src/ios/ Amadeus_RAG/scripts/ Amadeus_Speech_Live2D/live2ddemo/WebScene/scripts/ || true)"
+          if [ -n "$path_leaks" ]; then
+            echo "ERROR: Hardcoded /Users/<name>/ path detected:" >&2
+            echo "$path_leaks" >&2
+            exit 1
+          fi
+
+          misc_leaks="$(git grep -n -I -E '(amadeus[-]logo|dev[@]openminis\.app)' -- . ':!.github/workflows/ci.yml' || true)"
+          if [ -n "$misc_leaks" ]; then
+            echo "ERROR: Disallowed legacy reference detected:" >&2
+            echo "$misc_leaks" >&2
+            exit 1
+          fi
+
+          echo "Hygiene & leak guard passed."
+
+      - name: Plist, Entitlements, and JSON lint
+        run: |
+          set -euo pipefail
+          plutil -lint \
+            src/ios/Amadeus.xcodeproj/project.pbxproj \
+            src/ios/Info.plist \
+            src/ios/ShareExtension/Info.plist \
+            src/ios/AgentWidget/Info.plist \
+            src/ios/FileProvider/Info.plist \
+            src/ios/Minis.entitlements \
+            src/ios/ShareExtension/ShareExtension.entitlements \
+            src/ios/AgentWidget/AgentWidget.entitlements \
+            src/ios/FileProvider/FileProvider.entitlements
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          json_files = [
+              "src/ios/Assets.xcassets/AppIcon.appiconset/Contents.json",
+              "src/ios/AppIcon.icon/icon.json",
+              "src/ios/AppIcon-Light.icon/icon.json",
+              "src/ios/AppIcon-Dark.icon/icon.json",
+              "src/ios/Localizable.xcstrings",
+          ]
+          for rel in json_files:
+              with Path(rel).open("r", encoding="utf-8") as fh:
+                  json.load(fh)
+              print(f"JSON OK: {rel}")
+          PY
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: Amadeus_Speech_Live2D/live2ddemo/WebScene/package-lock.json
+
+      - name: WebScene clean-room test and build
+        working-directory: Amadeus_Speech_Live2D/live2ddemo/WebScene
+        run: |
+          npm ci
+          npm run test
+          npm run build
+
+      - name: Swift standalone test suites
+        run: |
+          set -euo pipefail
+          swift --version
+          swift src/ios/MinisTests/Standalone/AmadeusPerformLifecycleTests.swift
+          swift src/ios/MinisTests/Standalone/AmadeusPackStoreAndLifecycleTests.swift
+          swift src/ios/MinisTests/Standalone/CodexModelDiscoveryTests.swift
+          swift src/ios/MinisTests/Standalone/OpenRouterVoiceCatalogTests.swift
+          swift src/ios/MinisTests/Standalone/TurnLifecycleWireEdgeTests.swift
+
+      - name: Python minis-mcp-cli tests and RAG script compile check
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/minis-mcp-cli/test_call_args.py -v
+          python3 scripts/tests/minis-mcp-cli/test_startup_timeout.py -v
+          python3 scripts/tests/minis-mcp-cli/test_pool_stdio_cap.py -v
+          python3 -m py_compile \
+            Amadeus_RAG/scripts/export_ios_resources.py \
+            Amadeus_RAG/scripts/lexical_index.py \
+            Amadeus_RAG/scripts/retrieve.py

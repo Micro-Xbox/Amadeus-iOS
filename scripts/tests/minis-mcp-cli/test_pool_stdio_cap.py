@@ -35,9 +35,11 @@ import threading
 import time
 import unittest
 
+# The package ships inside the iOS app's default mount; override with
+# MINIS_MCP_CLI_DIR if testing another checkout.
 _PKG = os.environ.get("MINIS_MCP_CLI_DIR") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
-    "src", "android", "app", "src", "main", "assets", "default_mount",
+    "src", "ios", "default_mount",
     "usr", "local", "lib", "minis-mcp-cli")
 sys.path.insert(0, os.path.abspath(_PKG))
 

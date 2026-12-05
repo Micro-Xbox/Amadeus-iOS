@@ -1,21 +1,13 @@
-<!--
-  Please read before submitting.
+## Summary / 变更摘要
 
-  This repository does not accept pull requests. It is a mirror: development
-  happens in a private tree and is published here on each release, so there is
-  nowhere for a PR to land — it would be overwritten by the next sync.
+<!-- Briefly describe what this pull request changes and why. 请简要说明本次 PR 的修改内容与目的。 -->
 
-  This is not about the quality of your work. If you open one anyway, we will
-  close it with a link to CONTRIBUTING.md.
+## Changes / 主要改动
 
-  What helps instead:
+-
 
-    • Bugs and feature requests → open an issue
-      https://github.com/OpenMinis/OpenMinis/issues
+## Verification Checklist / 提交前自检清单
 
-    • Use cases and workflows   → OpenMinis/AwesomeMinis  (accepts PRs)
-    • Skills                    → OpenMinis/MinisSkills   (accepts PRs)
-    • Questions and discussion  → the Telegram group, linked in the README
-
-  See CONTRIBUTING.md for the full picture.
--->
+- [ ] No proprietary or copyrighted external asset packs are committed (zero `.gsvbundle`, `.mlpackage`/`.mlmodelc`, Live2D `.moc3` / `live2dcubismcore.min.js`, or verbatim visual-novel scripts). / 未提交任何专有或受版权保护的外部资源包。
+- [ ] No personal signing overrides or local-only files are committed (`src/ios/Local.xcconfig`, hardcoded `DEVELOPMENT_TEAM`, or personal paths). / 未提交个人签名配置（`src/ios/Local.xcconfig`）、`DEVELOPMENT_TEAM` 或本机绝对路径。
+- [ ] Relevant unit tests and builds pass locally (Swift standalone suites / `WebScene` `npm run test` / Xcode build). / 已在本地通过相关单元测试与构建检查。
