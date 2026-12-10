@@ -10,8 +10,7 @@ set -e
 # Repository: https://github.com/OpenMinis/ish-arm64 (branch: feature-arm64)
 #
 # Prerequisites:
-#   - Python 3 with meson (pip3 install meson)
-#   - Ninja (brew install ninja)
+#   - Native C compiler, SQLite and pkg-config
 #   - libarchive (brew install libarchive)
 #
 # Usage:
@@ -66,27 +65,12 @@ check_prerequisites() {
         log_error "curl is required"
     fi
 
-    if ! command -v meson &> /dev/null; then
-        log_error "Meson is required. Install with: pip3 install meson"
+    if command -v brew >/dev/null; then
+        local archive_prefix
+        archive_prefix="$(brew --prefix libarchive)"
+        export PKG_CONFIG_PATH="$archive_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     fi
-
-    if ! command -v ninja &> /dev/null; then
-        log_error "Ninja is required. Install with: brew install ninja"
-    fi
-
-    # Check for libarchive
-    LIBARCHIVE_FOUND=0
-    for dir in "/opt/homebrew/opt/libarchive" "/usr/local/opt/libarchive" "/usr"; do
-        if [ -f "$dir/lib/libarchive.dylib" ] || [ -f "$dir/lib/libarchive.a" ] || [ -f "$dir/lib/libarchive.so" ]; then
-            LIBARCHIVE_FOUND=1
-            break
-        fi
-    done
-
-    if [ $LIBARCHIVE_FOUND -eq 0 ]; then
-        log_error "libarchive is required. Install with: brew install libarchive"
-    fi
-
+    pkg-config --exists libarchive || log_error "libarchive and pkg-config are required"
     log_success "Prerequisites check passed"
 }
 
@@ -122,42 +106,18 @@ download_alpine() {
 build_fakefsify() {
     log_info "Building fakefsify tool..."
 
-    local BUILD_DIR="$ISH_DIR/build-native"
-
-    # Check if already built
-    if [ -x "$BUILD_DIR/tools/fakefsify" ]; then
-        log_info "fakefsify already built"
-        return
+    local tool_dir="$ISH_DIR/build-native/tools"
+    local compiler=(cc)
+    if [[ "$(uname -s)" == Darwin ]]; then
+        compiler=(xcrun --sdk macosx clang -isysroot "$(xcrun --sdk macosx --show-sdk-path)")
     fi
-
-    mkdir -p "$BUILD_DIR"
-    cd "$ISH_DIR"
-
-    # Configure for native build (not cross-compile)
-    if [ ! -f "$BUILD_DIR/build.ninja" ]; then
-        log_info "Configuring native meson build..."
-        # Deliberately no -Db_ndebug here (unlike build_ish.sh, which disables
-        # asserts for release). This build produces only tools/fakefsify, a
-        # host-side tool that runs on this Mac and never ships to a device, so
-        # a failed assert is a loud build failure rather than a user crash —
-        # which is what we want while generating a rootfs.
-        meson setup "$BUILD_DIR" \
-            --buildtype=release \
-            -Dlog="" \
-            -Dkernel=ish \
-            -Dengine=asbestos \
-            -Dguest_arch=arm64
-    fi
-
-    # Build only fakefsify
-    log_info "Building fakefsify..."
-    ninja -C "$BUILD_DIR" tools/fakefsify
-
-    if [ ! -x "$BUILD_DIR/tools/fakefsify" ]; then
-        log_error "Failed to build fakefsify"
-    fi
-
-    cd "$SCRIPT_DIR"
+    mkdir -p "$tool_dir"
+    # fakefsify reads guest metadata but executes on the build host. Its
+    # importer uses SQLite directly and needs no kernel or gadget objects.
+    "${compiler[@]}" -std=gnu11 -O2 -DGUEST_ARM64=1 -DLOG_HANDLER_DPRINTF=1 \
+        -I"$ISH_DIR" $(pkg-config --cflags libarchive) \
+        "$ISH_DIR/tools/fakefsify.c" "$ISH_DIR/tools/fakefs.c" "$ISH_DIR/util/fchdir.c" \
+        $(pkg-config --libs libarchive) -lsqlite3 -lpthread -o "$tool_dir/fakefsify"
     log_success "fakefsify built successfully"
 }
 
