@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 240
     env:
       APP_ID: ${{ inputs.bundle_id }}
@@ -26,14 +26,14 @@ jobs:
       - id: tools
         name: Check runner and identify build inputs
         run: |
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           [[ "$APP_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]
           xcodebuild -version
           echo "key=$(git rev-parse HEAD:deps)-$(xcodebuild -version | awk 'END{print $NF}')-$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: native
         with:
-          key: native-arm64-v1-${{ steps.tools.outputs.key }}
+          key: native-intel-to-arm64-v1-${{ steps.tools.outputs.key }}
           path: |
             deps/libs
             deps/include
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/AmadeusSourcePackages
-          key: swiftpm-${{ steps.tools.outputs.key }}-${{ hashFiles('src/ios/Amadeus.xcodeproj/project.pbxproj', '**/Package.resolved') }}
+          key: swiftpm-intel-${{ steps.tools.outputs.key }}-${{ hashFiles('src/ios/Amadeus.xcodeproj/project.pbxproj', '**/Package.resolved') }}
       - name: Build Release for iOS devices
         run: |
           cp src/ios/Configs/ProviderCustomization.xcconfig{.example,}
