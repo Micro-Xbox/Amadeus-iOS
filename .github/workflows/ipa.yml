@@ -1,0 +1,78 @@
+name: Build iPad IPA
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: Main app bundle identifier for re-signing
+        default: org.amadeus.ios.local
+        required: true
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      APP_ID: ${{ inputs.bundle_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: deps/rclone-mobile/go.mod
+          cache-dependency-path: deps/rclone-mobile/go.sum
+      - id: tools
+        name: Check runner and identify build inputs
+        run: |
+          test "$(uname -m)" = arm64
+          [[ "$APP_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]
+          xcodebuild -version
+          echo "key=$(git rev-parse HEAD:deps)-$(xcodebuild -version | awk 'END{print $NF}')-$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: native
+        with:
+          key: native-arm64-v1-${{ steps.tools.outputs.key }}
+          path: |
+            deps/libs
+            deps/include
+            deps/frameworks
+            deps/resources
+      - name: Build device libraries and Alpine filesystem
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja llvm libarchive pkg-config
+          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk iphoneos metal --version
+          ./deps/build_lame.sh
+          ./deps/build_ffmpeg.sh
+          ./deps/build_ish.sh
+          ./deps/prepare_alpine_rootfs.sh
+          ./deps/build_rclone_ios.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/AmadeusSourcePackages
+          key: swiftpm-${{ steps.tools.outputs.key }}-${{ hashFiles('src/ios/Amadeus.xcodeproj/project.pbxproj', '**/Package.resolved') }}
+      - name: Build Release for iOS devices
+        run: |
+          cp src/ios/Configs/ProviderCustomization.xcconfig{.example,}
+          xcodebuild -project src/ios/Amadeus.xcodeproj -scheme Amadeus \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath "$HOME/AmadeusSourcePackages" \
+            -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 APP_BUNDLE_ID="$APP_ID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Verify payload and prepare IPA
+        run: |
+          mkdir -p Payload signing
+          ditto "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Amadeus.app" Payload/Amadeus.app
+          python3 .github/scripts/check-ipa.py
+          ditto -c -k --keepParent Payload Amadeus-arm64.ipa
+          unzip -tq Amadeus-arm64.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amadeus-Release-iphoneos-arm64
+          path: |
+            Amadeus-arm64.ipa
+            signing/
+          if-no-files-found: error
+          compression-level: 0
