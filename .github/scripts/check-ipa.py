@@ -40,4 +40,17 @@ for path in app.rglob("*"):
     if magic not in (bytes.fromhex("cffaedfe"), bytes.fromhex("cafebabe")):
         continue
     subprocess.run(["lipo", str(path), "-verify_arch", "arm64"], check=True)
-    subprocess.run(["otool", "-L", str(path)], check=True)
+    links = subprocess.check_output(["otool", "-arch", "arm64", "-L", str(path)], text=True)
+    print(links)
+    for line in links.splitlines()[1:]:
+        library = line.strip().split(" (compatibility version")[0]
+        if library.startswith(("/usr/lib/", "/System/Library/", "@rpath/libswift")):
+            continue
+        if library.startswith("@rpath/"):
+            relative = library.removeprefix("@rpath/")
+            containers = [app, *path.parents]
+            assert any((parent / "Frameworks" / relative).exists() for parent in containers if parent == app or app in parent.parents), (path, library)
+        elif library.startswith("@loader_path/"):
+            assert (path.parent / library.removeprefix("@loader_path/")).exists(), (path, library)
+        else:
+            raise ValueError(f"Unexpected install name {library} in {path}")

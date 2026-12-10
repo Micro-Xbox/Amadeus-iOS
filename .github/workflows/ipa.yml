@@ -41,9 +41,12 @@ jobs:
       - name: Build device libraries and Alpine filesystem
         if: steps.native.outputs.cache-hit != 'true'
         run: |
-          brew install meson ninja llvm libarchive pkg-config
+          brew install meson ninja llvm lld libarchive pkg-config
+          export PATH="$(brew --prefix lld)/bin:$PATH"
           xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk iphoneos metal --version
+          # Ignore object files tracked in the vendored LAME source tree.
+          find deps/lame-3.100 -type f \( -name '*.lo' -o -name '*.o' \) -delete
           ./deps/build_lame.sh
           ./deps/build_ffmpeg.sh
           ./deps/build_ish.sh
