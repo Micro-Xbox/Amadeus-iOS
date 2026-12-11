@@ -2109,7 +2109,8 @@ extension AIChatViewModel {
                             ))
                         }
                         let outcome = await self.executeSingleToolUse(
-                            tu: tu, msgIdx: msgIdx, tools: toolsSnapshot, batchBudget: imageBudgetActor
+                            tu: tu, msgIdx: msgIdx, tools: toolsSnapshot, batchBudget: imageBudgetActor,
+                            visibleHopText: assistantText
                         )
                         return (idx, outcome)
                     }
@@ -2195,6 +2196,27 @@ extension AIChatViewModel {
 
             // Signal that tools are done and we're waiting for the model's next response.
             guard msgIdx < messages.count else { break }
+
+            // The same bilingual beats feed the UI/history and the speech scheduler.
+            if !cancelledDuringToolExecution, !userDidCancel, !delegationResultsMuted,
+               toolEntries.count == 1, amadeusTurn?.isAcceptedFinal(toolCallId: toolEntries[0].id) == true,
+               assistantText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let pairedReply = amadeusTurn?.pairedChineseReply {
+                let finalMessage = AgentMessage(role: .assistant, parts: [.text(pairedReply)])
+                messages[msgIdx].blocks.append(AssistantBlock(kind: .text, content: pairedReply))
+                let historyIndex = agentHistory.count
+                agentHistory.append(finalMessage)
+                if let pid = await persistAgentMessage(finalMessage), historyIndex < agentHistory.count {
+                    agentHistory[historyIndex].dbMessageId = pid
+                }
+                self.prevCommittedBlockCount = self.committedBlockCount
+                committedBlockCount = messages[msgIdx].blocks.count
+                self.committedBlockCount = committedBlockCount
+                messages[msgIdx].isAwaitingModelResponse = false
+                canResume = false
+                hitTurnLimit = false
+                break
+            }
 
             // [Amadeus] Section 2.3 Same-Hop Fallback:
             // If this hop already streamed non-empty visible Kurisu text and its

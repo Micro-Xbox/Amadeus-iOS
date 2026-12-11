@@ -536,7 +536,7 @@ final class AmadeusPerformanceScheduler {
         var active: ActiveSegmentState
         /// Single owner for unprocessed continuation segments across active multi-segment beats
         /// and queued multi-segment performances, each carrying its immutable original `segmentIndex`.
-        var unstartedContinuationSegments: [IndexedPerformSegment] = []
+        var unstartedContinuationSegments: ArraySlice<IndexedPerformSegment> = []
         var pending: AmadeusPerformRequest?
         var candidate: CandidateSegmentState?
         var unplayedPlayerChunks: Int = 0
@@ -795,7 +795,7 @@ final class AmadeusPerformanceScheduler {
         let generation = schedulerGeneration
 
         let firstSegment = request.segments[0]
-        let remaining = Array(request.segments.dropFirst())
+        let remaining = request.segments.dropFirst()
         let streamID = UUID()
         let playerCancel = AmadeusCancelToken()
         let synthToken = AmadeusCancelToken()
@@ -872,7 +872,7 @@ final class AmadeusPerformanceScheduler {
             playerCancelToken: playerCancel,
             ownerSessionId: request.sessionId,
             active: activeState,
-            unstartedContinuationSegments: continuationSegments,
+            unstartedContinuationSegments: continuationSegments[...],
             pending: nil,
             candidate: nil
         )

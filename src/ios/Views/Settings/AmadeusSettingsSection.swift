@@ -6,6 +6,8 @@ struct AmadeusSettingsSection: View {
     @ObservedObject private var live2D = AmadeusSpeechService.shared.live2DController
     @ObservedObject private var packs = AmadeusPackCenter.shared
 
+    @AppStorage(AmadeusDubbingMode.preferenceKey) private var dubbingMode = AmadeusDubbingMode.full
+
     @State private var importingKind: AmadeusPackKind?
     @State private var isImporterPresented = false
 
@@ -34,6 +36,10 @@ struct AmadeusSettingsSection: View {
                 get: { amadeus.enabled },
                 set: { amadeus.setEnabled($0) }
             ))
+            Picker("日语配音模式", selection: $dubbingMode) {
+                Text("完整配音").tag(AmadeusDubbingMode.full)
+                Text("简短配音").tag(AmadeusDubbingMode.brief)
+            }
             if amadeus.enabled || amadeus.isBusy {
                 HStack(spacing: 8) {
                     Circle()

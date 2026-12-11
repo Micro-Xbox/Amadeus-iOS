@@ -141,7 +141,8 @@ extension AIChatViewModel {
         tu: StreamResult.ToolEntry,
         msgIdx: Int,
         tools: [AgentToolDefinition],
-        batchBudget: BatchImageBudget
+        batchBudget: BatchImageBudget,
+        visibleHopText: String
     ) async -> ToolExecOutcome {
         let blockIdx = tu.blockIdx
 
@@ -444,6 +445,7 @@ extension AIChatViewModel {
             let outcome = await executeAmadeusPerformToolCall(
                 id: tu.id,
                 arguments: toolArgs,
+                visibleHopText: visibleHopText,
                 hasVisibleTextInCurrentHop: hasVisibleTextInHop
             )
             let finalOutput = outcome.output.isEmpty ? "(no output)" : outcome.output
