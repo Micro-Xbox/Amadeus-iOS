@@ -19,6 +19,14 @@ struct AmadeusSettingsSection: View {
                 set: { amadeus.setLive2DBackgroundEnabled($0) }
             ))
             if amadeus.live2DBackgroundEnabled {
+                Picker("Live2D 帧率", selection: Binding(
+                    get: { live2D.frameRate },
+                    set: { live2D.setFrameRate($0) }
+                )) {
+                    ForEach(Live2DController.frameRates, id: \.self) { rate in
+                        Text("\(rate) FPS").tag(rate)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(webSceneStatusLabel)
                         .font(.caption)

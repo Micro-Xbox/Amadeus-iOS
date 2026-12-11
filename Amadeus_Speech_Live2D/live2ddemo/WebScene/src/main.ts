@@ -16,6 +16,7 @@ const params = new URLSearchParams(location.search);
 const isNative = Boolean(window.webkit?.messageHandlers?.amadeus);
 
 type NativeCommand =
+  | { type: 'setFrameRate'; fps: number }
   | { type: 'pause' | 'resume' | 'pauseRender' | 'resumeRender' | 'dispose' | 'resetExpression' }
   | { type: 'expression'; name: string }
   | { type: 'motion'; group: string; index?: number }
@@ -80,6 +81,10 @@ const nativeAPI = {
     }
     if (!scene) throw new Error('场景尚未就绪');
     switch (command.type) {
+      case 'setFrameRate':
+        if (![30, 60, 120].includes(command.fps)) return { accepted: false };
+        scene.setFrameRate(command.fps);
+        return { accepted: true };
       case 'pause':
         scene.pause();
         return { accepted: true };
@@ -129,7 +134,7 @@ const nativeAPI = {
 window.amadeus = nativeAPI;
 
 try {
-  const fps = Number(params.get('fps')) || 30;
+  const fps = Number(params.get('fps')) || 60;
   scene = createScene(host, {
     fps,
     onMetrics: (metrics) => {
