@@ -1,5 +1,8 @@
 name: Build iPad IPA
 on:
+  pull_request:
+    branches: [ci/free-intel-ipa]
+    types: [opened, synchronize]
   workflow_dispatch:
     inputs:
       bundle_id:
@@ -10,10 +13,11 @@ permissions:
   contents: read
 jobs:
   ipa:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft && github.head_ref == 'dev/full-japanese-voice' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-15-intel
     timeout-minutes: 240
     env:
-      APP_ID: ${{ inputs.bundle_id }}
+      APP_ID: ${{ inputs.bundle_id || 'org.amadeus.ios.local' }}
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
@@ -21,42 +25,52 @@ jobs:
           submodules: recursive
       - uses: actions/setup-go@v5
         with:
-          go-version-file: deps/rclone-mobile/go.mod
-          cache-dependency-path: deps/rclone-mobile/go.sum
+          go-version: "1.25.5"
+          cache: false
       - id: tools
         name: Check runner and identify build inputs
         run: |
           test "$(uname -m)" = x86_64
           [[ "$APP_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]
           xcodebuild -version
+          test "$(xcodebuild -version | awk 'END{print $NF}')" = 17C529
+          test "$(go env GOVERSION)" = go1.25.5
           echo "key=$(git rev-parse HEAD:deps)-$(xcodebuild -version | awk 'END{print $NF}')-$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: native
         with:
+          fail-on-cache-miss: true
           key: native-intel-to-arm64-v1-${{ steps.tools.outputs.key }}
           path: |
             deps/libs
             deps/include
             deps/frameworks
             deps/resources
-      - name: Build device libraries and Alpine filesystem
-        if: steps.native.outputs.cache-hit != 'true'
-        run: |
-          brew install meson ninja llvm lld libarchive pkg-config
-          export PATH="$(brew --prefix lld)/bin:$PATH"
-          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
-          xcrun -sdk iphoneos metal --version
-          # Ignore object files tracked in the vendored LAME source tree.
-          find deps/lame-3.100 -type f \( -name '*.lo' -o -name '*.o' \) -delete
-          ./deps/build_lame.sh
-          ./deps/build_ffmpeg.sh
-          ./deps/build_ish.sh
-          ./deps/prepare_alpine_rootfs.sh
-          ./deps/build_rclone_ios.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
+          fail-on-cache-miss: true
           path: ~/AmadeusSourcePackages
           key: swiftpm-intel-${{ steps.tools.outputs.key }}-${{ hashFiles('src/ios/Amadeus.xcodeproj/project.pbxproj', '**/Package.resolved') }}
+      - name: Validate restored device libraries and Alpine filesystem
+        run: |
+          for name in ish ish_emu fakefs; do
+            lipo "deps/libs/lib${name}.a" -verify_arch arm64
+          done
+          python3 - <<'PYTHON'
+          import plistlib
+          import subprocess
+          from pathlib import Path
+          for name in ("FFmpeg", "libavcodec", "libavformat", "libavutil", "libavfilter", "libswresample", "libswscale", "Rclone"):
+              root = Path("deps/frameworks", name + ".xcframework")
+              slices = plistlib.loads((root / "Info.plist").read_bytes())["AvailableLibraries"]
+              device, = [s for s in slices if s["SupportedPlatform"] == "ios" and not s.get("SupportedPlatformVariant") and "arm64" in s["SupportedArchitectures"]]
+              binary = root / device["LibraryIdentifier"] / device["LibraryPath"]
+              if binary.suffix == ".framework":
+                  binary = binary / binary.stem
+              subprocess.run(["lipo", str(binary), "-verify_arch", "arm64"], check=True)
+          PYTHON
+          unzip -tq deps/resources/alpine-rootfs.zip
+          test -d "$HOME/AmadeusSourcePackages/checkouts"
       - name: Build Release for iOS devices
         run: |
           cp src/ios/Configs/ProviderCustomization.xcconfig{.example,}

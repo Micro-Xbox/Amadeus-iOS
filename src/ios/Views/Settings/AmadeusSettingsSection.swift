@@ -6,6 +6,8 @@ struct AmadeusSettingsSection: View {
     @ObservedObject private var live2D = AmadeusSpeechService.shared.live2DController
     @ObservedObject private var packs = AmadeusPackCenter.shared
 
+    @AppStorage(AmadeusDubbingMode.preferenceKey) private var dubbingMode = AmadeusDubbingMode.full
+
     @State private var importingKind: AmadeusPackKind?
     @State private var isImporterPresented = false
 
@@ -17,6 +19,14 @@ struct AmadeusSettingsSection: View {
                 set: { amadeus.setLive2DBackgroundEnabled($0) }
             ))
             if amadeus.live2DBackgroundEnabled {
+                Picker("Live2D 帧率", selection: Binding(
+                    get: { live2D.frameRate },
+                    set: { live2D.setFrameRate($0) }
+                )) {
+                    ForEach(Live2DController.frameRates, id: \.self) { rate in
+                        Text("\(rate) FPS").tag(rate)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(webSceneStatusLabel)
                         .font(.caption)
@@ -34,6 +44,10 @@ struct AmadeusSettingsSection: View {
                 get: { amadeus.enabled },
                 set: { amadeus.setEnabled($0) }
             ))
+            Picker("日语配音模式", selection: $dubbingMode) {
+                Text("完整配音").tag(AmadeusDubbingMode.full)
+                Text("简短配音").tag(AmadeusDubbingMode.brief)
+            }
             if amadeus.enabled || amadeus.isBusy {
                 HStack(spacing: 8) {
                     Circle()

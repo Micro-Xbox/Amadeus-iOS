@@ -6,7 +6,17 @@ private let amadeusPerformLogger = AppLogger(category: "AmadeusPerform")
 
 /// Parsed payload from `amadeus_perform`, normalizing both Section 7 multi-segment
 /// (`kind` + `segments[]`) and legacy single-shot (`emotion`, `motion`, `summary`) calls.
+enum AmadeusDubbingMode: String {
+    case full, brief
+    static let preferenceKey = "amadeus.dubbingMode"
+
+    static var preferred: Self {
+        UserDefaults.standard.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .full
+    }
+}
+
 struct AmadeusPerformParsedPayload: Equatable, Sendable {
+    var chineseReply: String? = nil
     let kind: AmadeusPerformKind
     let segments: [AmadeusPerformSegment]
 }
@@ -20,7 +30,8 @@ enum AmadeusPerformParser {
 
     static func parse(
         arguments: [String: Any],
-        multiSegmentAllowed: Bool = true
+        multiSegmentAllowed: Bool = true,
+        fullDubbing: Bool = false
     ) -> Result<AmadeusPerformParsedPayload, AmadeusPerformValidationError> {
         let hasSegmentsKey = arguments["segments"] != nil
         let rawKind = (arguments["kind"] as? String)?
@@ -45,6 +56,28 @@ enum AmadeusPerformParser {
                 return .failure(.invalidArgument(
                     "Error: 'segments' must be a non-empty array of {emotion, motion, summary} objects."
                 ))
+            }
+
+            if fullDubbing && kind == .final {
+                var chinese: [String] = []
+                var beats: [AmadeusPerformSegment] = []
+                for (index, entry) in rawSegments.enumerated() {
+                    let label = "segments[\(index)]"
+                    guard let source = (entry["chinese"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !source.isEmpty else {
+                        return .failure(.invalidArgument("Error: missing Chinese dialogue at \(label).chinese"))
+                    }
+                    switch parseSegment(entry, indexLabel: label, limitLength: false) {
+                    case .failure(let error): return .failure(error)
+                    case .success(let beat):
+                        chinese.append(source)
+                        for (part, line) in spokenLines(beat.summary).enumerated() {
+                            beats.append(AmadeusPerformSegment(emotion: beat.emotion,
+                                motion: part == 0 ? beat.motion : .none, summary: line))
+                        }
+                    }
+                }
+                return .success(.init(chineseReply: chinese.joined(separator: "\n\n"), kind: kind, segments: beats))
             }
 
             if rawSegments.count > maxSegments {
@@ -86,6 +119,9 @@ enum AmadeusPerformParser {
         }
 
         // Legacy Section 2.1 single-shot format: top-level `(emotion, motion, summary)` -> 1-segment `final`.
+        if fullDubbing {
+            return .failure(.invalidArgument("Error: full dubbing requires ordered Chinese/Japanese pairs in segments."))
+        }
         switch parseSegment(arguments, indexLabel: "amadeus_perform") {
         case .success(let seg):
             return .success(AmadeusPerformParsedPayload(
@@ -97,9 +133,35 @@ enum AmadeusPerformParser {
         }
     }
 
+    // Keep model inference sentence-sized. For an unusually long sentence prefer a
+    // clause boundary, then a grapheme boundary. Every input character is consumed.
+    static func spokenLines(_ text: String) -> [String] {
+        var result: [String] = []
+        var buffer = ""
+        for character in text {
+            buffer.append(character)
+            if "。！？!?\n".contains(character) {
+                result.append(buffer)
+                buffer = ""
+            } else if buffer.count >= maxSegmentSummaryChars {
+                if let cut = buffer.lastIndex(where: { "、，,；; ".contains($0) }) {
+                    let next = buffer.index(after: cut)
+                    result.append(String(buffer[..<next]))
+                    buffer = String(buffer[next...])
+                } else {
+                    result.append(buffer)
+                    buffer = ""
+                }
+            }
+        }
+        if !buffer.isEmpty { result.append(buffer) }
+        return result.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     private static func parseSegment(
         _ dict: [String: Any],
-        indexLabel: String
+        indexLabel: String,
+        limitLength: Bool = true
     ) -> Result<AmadeusPerformSegment, AmadeusPerformValidationError> {
         let rawEmotion = (dict["emotion"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,7 +195,7 @@ enum AmadeusPerformParser {
             ))
         }
 
-        if rawSummary.count > maxSegmentSummaryChars {
+        if limitLength && rawSummary.count > maxSegmentSummaryChars {
             return .failure(.invalidArgument(
                 "Error: '\(indexLabel).summary' is too long (\(rawSummary.count) chars, max \(maxSegmentSummaryChars)). Condense to 1~2 spoken Japanese sentences (~15~50 chars)."
             ))
@@ -187,6 +249,8 @@ struct AmadeusTurnState {
     let sessionID: String?
     let enabled: Bool
     var isControllingSpeech: Bool
+    let dubbingMode = AmadeusDubbingMode.preferred
+    var pairedChineseReply: String?
     var hasFinalCall: Bool = false
 
     private var cachedResults: [String: CachedToolResult] = [:]
@@ -239,11 +303,11 @@ struct AmadeusTurnState {
 enum AmadeusPerformTool {
     static let name = "amadeus_perform"
 
-    static func definition(multiSegment: Bool) -> AgentToolDefinition {
+    static func definition(multiSegment: Bool, fullDubbing: Bool = false) -> AgentToolDefinition {
         if multiSegment {
             return AgentToolDefinition(
                 name: name,
-                description: "Perform Kurisu's spoken Japanese delivery and Live2D expression/motion alongside your reply. Use kind=\"progress\" right before or between slow tools if you want an intermediate spoken reaction, and always call kind=\"final\" once immediately before delivering your final Chinese response. Also accepts single-shot top-level emotion/motion/summary as a 1-segment final.",
+                description: fullDubbing ? "Deliver the complete final Chinese reply and synchronized Japanese dialogue together in segments. Call alone. An optional progress call can precede slow tools." : "Perform Kurisu's spoken Japanese delivery and Live2D expression/motion alongside your reply. Use kind=\"progress\" right before or between slow tools if you want an intermediate spoken reaction, and always call kind=\"final\" once immediately before delivering your final Chinese response. Also accepts single-shot top-level emotion/motion/summary as a 1-segment final.",
                 parameters: [
                     "kind": AgentToolParam(
                         type: .string,
@@ -252,12 +316,12 @@ enum AmadeusPerformTool {
                     ),
                     "segments": AgentToolParam(
                         type: .array,
-                        description: "1 to 4 sequential spoken Japanese beats (each 15~50 Japanese chars, pure spoken Japanese with no Chinese-only lines, Emoji, or stage parentheses). Each segment switches Kurisu's expression/motion as she finishes the previous segment.",
+                        description: fullDubbing ? "All dialogue in order. For final, pair every Chinese passage with its complete spoken Japanese translation." : "1 to 4 sequential spoken Japanese beats (each 15~50 Japanese chars, pure spoken Japanese with no Chinese-only lines, Emoji, or stage parentheses). Each segment switches Kurisu's expression/motion as she finishes the previous segment.",
                         schema: .array(
                             description: "Ordered list of spoken performance segments.",
                             items: .object(
                                 description: "Single spoken beat with expression, motion, and short Japanese line.",
-                                properties: [
+                                properties: (fullDubbing ? [(name: "chinese", node: AgentSchemaNode.string(description: "Required for final. Exact Chinese passage shown in chat."))] : []) + [
                                     (
                                         name: "emotion",
                                         node: .string(
@@ -275,14 +339,14 @@ enum AmadeusPerformTool {
                                     (
                                         name: "summary",
                                         node: .string(
-                                            description: "1~2 short spoken Japanese sentences (15~50 chars). Natural Kurisu dialogue matching your Chinese answer; write English terms and character names directly in Katakana (e.g., 牧瀬紅莉栖/牧濑红莉栖/红莉栖 -> マキセクリス / マキセ・クリス / クリス, 牧濑 -> マキセ; never Kanji names); no Emoji, markdown, or parentheses."
+                                            description: fullDubbing ? "Complete natural Japanese translation of this entire Chinese passage including names, numbers and qualifications. Write terms phonetically for speech." : "1~2 short spoken Japanese sentences (15~50 chars). Natural Kurisu dialogue matching your Chinese answer; write English terms and character names directly in Katakana (e.g., 牧瀬紅莉栖/牧濑红莉栖/红莉栖 -> マキセクリス / マキセ・クリス / クリス, 牧濑 -> マキセ; never Kanji names); no Emoji, markdown, or parentheses."
                                         )
                                     ),
                                 ],
                                 required: ["emotion", "summary"]
                             ),
                             minItems: 1,
-                            maxItems: AmadeusPerformParser.maxSegments
+                            maxItems: fullDubbing ? nil : AmadeusPerformParser.maxSegments
                         )
                     ),
                 ],
@@ -341,8 +405,22 @@ extension AIChatViewModel {
         amadeusPerformEligible && !(amadeusTurn?.hasFinalCall ?? false) ? 350 : 0
     }
 
+    var fullJapaneseDubbing: Bool {
+        (amadeusTurn?.dubbingMode ?? AmadeusDubbingMode.preferred) == .full
+    }
+
     var amadeusPerformSystemFragment: String {
         guard amadeusPerformEligible, !(amadeusTurn?.hasFinalCall ?? false) else { return "" }
+        if fullJapaneseDubbing {
+            return """
+
+            [Amadeus full Japanese dubbing]
+            Finish lookups first. Deliver the entire final reply through amadeus_perform alone with kind="final".
+            For each dialogue beat supply chinese (the exact Chinese text to display), summary (its complete spoken Japanese translation), emotion and optional motion.
+            Include every sentence, example, number, condition, and conclusion in order; never summarize or shorten either language. Change emotion with the dialogue. Use pronounceable Japanese for technical terms and names, without stage directions.
+            The app displays your Chinese passages directly. Do not stream separate final text. Optional kind="progress" uses brief Japanese reactions.
+            """
+        }
         if AmadeusSpeechService.shared.multiSegmentQueueEnabled {
             return """
 
@@ -410,12 +488,13 @@ extension AIChatViewModel {
     func updateAmadeusPerformTool(in tools: inout [AgentToolDefinition]) {
         tools.removeAll { $0.name == AmadeusPerformTool.name }
         guard amadeusPerformEligible, !(amadeusTurn?.hasFinalCall ?? false) else { return }
-        tools.append(AmadeusPerformTool.definition(multiSegment: AmadeusSpeechService.shared.multiSegmentQueueEnabled))
+        tools.append(AmadeusPerformTool.definition(multiSegment: AmadeusSpeechService.shared.multiSegmentQueueEnabled, fullDubbing: fullJapaneseDubbing))
     }
 
     func executeAmadeusPerformToolCall(
         id: String,
         arguments: [String: Any],
+        visibleHopText: String = "",
         hasVisibleTextInCurrentHop: Bool? = nil
     ) async -> (output: String, isError: Bool) {
         guard amadeusPerformEligible, let sid = sessionId else {
@@ -434,7 +513,8 @@ extension AIChatViewModel {
         let parsed: AmadeusPerformParsedPayload
         switch AmadeusPerformParser.parse(
             arguments: arguments,
-            multiSegmentAllowed: AmadeusSpeechService.shared.multiSegmentQueueEnabled
+            multiSegmentAllowed: AmadeusSpeechService.shared.multiSegmentQueueEnabled,
+            fullDubbing: fullJapaneseDubbing
         ) {
         case .success(let payload):
             parsed = payload
@@ -452,6 +532,13 @@ extension AIChatViewModel {
         }
 
         let alreadyHasText = hasVisibleTextInCurrentHop ?? currentHopAlreadyHasVisibleText()
+        let visible = visibleHopText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let reply = parsed.chineseReply, !visible.isEmpty && visible != reply {
+            return ("Error: the Chinese passages must exactly match the visible reply. Submit the complete aligned dialogue.", true)
+        }
+        if parsed.chineseReply != nil && currentBatchToolUseIds.count != 1 {
+            return ("Error: send the paired final dialogue as a single tool call after all other tools.", true)
+        }
         let turnID = amadeusTurn?.turnID ?? UUID()
         let request = AmadeusPerformRequest(
             sessionId: sid,
@@ -460,7 +547,7 @@ extension AIChatViewModel {
             kind: parsed.kind,
             segments: parsed.segments,
             webGeneration: AmadeusSpeechService.shared.live2DController.webGeneration,
-            alreadyHasVisibleTextInHop: alreadyHasText
+            alreadyHasVisibleTextInHop: alreadyHasText || parsed.chineseReply != nil
         )
 
         let dispatchResult = AmadeusSpeechService.shared.submitPerformance(request) { [weak self] notice in
@@ -468,6 +555,7 @@ extension AIChatViewModel {
         }
 
         if parsed.kind == .final {
+            amadeusTurn?.pairedChineseReply = parsed.chineseReply
             if let barrier = dispatchResult.barrier {
                 turnCurtainBarrier = barrier
             }

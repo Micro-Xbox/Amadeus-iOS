@@ -349,8 +349,16 @@ describe('Phase 3 WebScene render-only pause/resume', () => {
     assert.equal(scene.lipSync.isActive(), true);
     assert.ok(scene.lipSync.currentOpenness() > 0.8);
 
+    for (const fps of [120, 30, 60]) {
+      scene.setFrameRate(fps);
+      assert.equal(appRec.app.ticker.maxFPS, fps);
+      assert.equal(scene.lipSync.isActive(), true);
+      assert.equal(appRec.startCalls, 1);
+    }
     const mouthCallsBeforePauseRender = charState.mouthCalls.length;
     scene.pauseRender();
+    scene.setFrameRate(120);
+    assert.equal(appRec.app.ticker.maxFPS, 120);
     assert.equal(appRec.running, false);
     assert.equal(appRec.stopCalls, 1);
     assert.equal(charState.mouthCalls.length, mouthCallsBeforePauseRender, 'pauseRender must not snap mouth closed');

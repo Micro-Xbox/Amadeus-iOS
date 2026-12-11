@@ -34,6 +34,20 @@ final class Live2DController: ObservableObject {
     static let maxAutoReloadsPerWindow: Int = 2
     static let webProcessTerminatedLoopError = "Live2D 渲染进程多次异常终止，已停止自动重载"
 
+    static let frameRates = [30, 60, 120]
+    private static let frameRateKey = "amadeus.live2d.frameRate"
+    @Published private(set) var frameRate: Int = {
+        let saved = UserDefaults.standard.integer(forKey: Live2DController.frameRateKey)
+        return Live2DController.frameRates.contains(saved) ? saved : 60
+    }()
+
+    func setFrameRate(_ value: Int) {
+        guard Self.frameRates.contains(value), value != frameRate else { return }
+        frameRate = value
+        UserDefaults.standard.set(value, forKey: Self.frameRateKey)
+        if isReady { dispatchCommand(["type": "setFrameRate", "fps": value]) }
+    }
+
     @Published private(set) var isReady = false
     @Published private(set) var hasCharacter = false
     @Published private(set) var isActive = true
@@ -254,6 +268,7 @@ final class Live2DController: ObservableObject {
             currentMotionGroup = "neutral"
             lastError = nil
             isReady = true
+            dispatchCommand(["type": "setFrameRate", "fps": frameRate])
             onReadyChanged?(true)
             setActive(isActive)
             if isOverlayPaused {

@@ -4,7 +4,7 @@ import type { Character, CharacterLayoutMetrics } from './character';
 import { createLipSyncController, type LipSyncController } from './lipSync';
 
 export interface SceneOptions {
-  /** Target frame rate for the unified PixiJS ticker (default 30 FPS). */
+  /** Target frame rate for the unified PixiJS ticker (default 60 FPS). */
   fps: number;
   /** Optional callback fired whenever character layout metrics update on attach or resize. */
   onMetrics?: (metrics: CharacterLayoutMetrics) => void;
@@ -15,6 +15,7 @@ export interface Scene {
   readonly lipSync: LipSyncController;
   /** Idempotent pause: halts updates, rendering, and active mouth animation. */
   pause(): void;
+  setFrameRate(value: number): void;
   /** Idempotent resume: restarts ticker from current timestamp without large delta jumps. */
   resume(): void;
   /** Idempotent render-only pause: halts PixiJS ticker/rendering at 0 FPS while preserving lip-sync, expression, and motion state. */
@@ -150,6 +151,11 @@ export function createScene(host: HTMLElement, { fps, onMetrics }: SceneOptions)
 
   return {
     lipSync,
+    setFrameRate(value) {
+      if (value !== 30 && value !== 60 && value !== 120) return;
+      fps = value;
+      app.ticker.maxFPS = value;
+    },
     pause() {
       externallyPaused = true;
       lipSync.resetImmediate();
