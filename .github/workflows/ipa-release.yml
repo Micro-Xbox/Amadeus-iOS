@@ -1,0 +1,22 @@
+name: Publish Amadeus IPA 48779794436
+on:
+  push:
+    branches: [publish/ipa-48779794436]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api repos/$GH_REPO/actions/artifacts/16523936718/zip > artifact.zip
+          echo 'fcf0609500fcb691c3639bba3cf515c215275e892eee9489cab201a4a4dc3204  artifact.zip' | sha256sum -c
+          unzip artifact.zip Amadeus-arm64.ipa
+          unzip -tq Amadeus-arm64.ipa
+          unzip -p Amadeus-arm64.ipa Payload/Amadeus.app/Info.plist | python3 -c 'import sys,plistlib; p=plistlib.loads(sys.stdin.buffer.read()); print(p.get("CFBundleShortVersionString"),p.get("MinimumOSVersion"))'
+          sha256sum Amadeus-arm64.ipa
+          gh release create ipa-48779794436 Amadeus-arm64.ipa --prerelease --target 15335488e28b2cc8291948742cf8b0849fea827c --title 'Amadeus · iPad 日语配音测试版' --notes '下载 Amadeus-arm64.ipa。此 IPA 未签名，安装前需自行签名。来自开发分支 dev/full-japanese-voice 的 GitHub Actions 构建 48779794436。'
